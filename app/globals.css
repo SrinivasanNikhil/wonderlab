@@ -1,0 +1,114 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-geist-sans);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * .6);
+  --radius-md: calc(var(--radius) * .8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+:root {
+  --background: #080c20;
+  --foreground: #f5f7ff;
+  --card: #111735;
+  --card-foreground: #f5f7ff;
+  --primary: #8b72ff;
+  --primary-foreground: #fff;
+  --secondary: #22294c;
+  --secondary-foreground: #eef0ff;
+  --muted: #1b2243;
+  --muted-foreground: #9098b7;
+  --accent: #293052;
+  --accent-foreground: #fff;
+  --destructive: #fb7185;
+  --border: rgba(255,255,255,.1);
+  --input: rgba(255,255,255,.12);
+  --ring: #9d8cff;
+  --radius: .75rem;
+}
+
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body {
+  margin: 0;
+  min-width: 320px;
+  background: radial-gradient(circle at 12% 2%, rgba(93,65,180,.14), transparent 28rem), linear-gradient(180deg,#090d25 0%,#080c20 100%);
+  font-family: var(--font-geist-sans), Arial, sans-serif;
+}
+button { cursor: pointer; }
+
+.solar-card { background: radial-gradient(circle at 49% 41%,#1a1b43 0%,#0c1230 38%,#080c23 76%); overflow: hidden; }
+.solar-stage { position: absolute; inset: 0 0 66px; overflow: hidden; perspective: 900px; }
+.star-field,.star-field::before,.star-field::after {
+  position: absolute; inset: 0; content: ''; pointer-events: none;
+  background-image: radial-gradient(circle,rgba(255,255,255,.78) 0 1px,transparent 1.5px),radial-gradient(circle,rgba(165,180,252,.58) 0 1px,transparent 1.5px);
+  background-size: 83px 71px,137px 119px; background-position: 12px 17px,39px 61px; opacity: .42;
+}
+.star-field::before { transform: translate(37px,23px); opacity: .35; }
+.star-field::after { transform: translate(11px,53px); opacity: .2; }
+
+.sun {
+  position: absolute; z-index: 12; left: 50%; top: 50%; width: 58px; height: 58px; transform: translate(-50%,-50%); border-radius: 999px;
+  background: radial-gradient(circle at 38% 35%,#fffbd3 0 8%,#ffd74f 34%,#ff9f1c 73%,#f05d23 100%);
+  box-shadow: 0 0 16px #ffd447,0 0 42px rgba(255,169,31,.68),0 0 110px rgba(255,139,31,.32);
+}
+.sun span { position: absolute; inset: -8px; border: 1px solid rgba(255,218,92,.26); border-radius: inherit; animation: pulse-sun 3s ease-in-out infinite; }
+
+.orbit {
+  position: absolute; z-index: 5; left: 50%; top: 50%; min-width: 80px; min-height: 50px; transform: translate(-50%,-50%);
+  border: 1px solid rgba(151,164,226,.16); border-radius: 50%; background: transparent; transition: width .25s ease,height .25s ease,border-color .2s ease;
+}
+.orbit:hover,.selected-orbit { border-color: rgba(167,139,250,.52); }
+.selected-orbit { border-style: dashed; box-shadow: inset 0 0 35px rgba(124,92,255,.025); }
+.planet {
+  position: absolute; z-index: 8; display: block; transform: translate(-50%,-50%); border: 1px solid rgba(255,255,255,.2); border-radius: 50%;
+  transition: width .2s ease,height .2s ease,box-shadow .2s ease;
+}
+.planet::after { position: absolute; inset: 0; content: ''; border-radius: inherit; background: linear-gradient(110deg,rgba(255,255,255,.35),transparent 38%,rgba(0,0,0,.32) 78%); }
+.planet-jupiter { background-image: repeating-linear-gradient(0deg,#b7784f 0 2px,#e0b989 2px 5px,#f0d0aa 5px 7px) !important; }
+.planet-earth { background-image: radial-gradient(ellipse at 60% 35%,#4ade80 0 12%,transparent 13%),radial-gradient(ellipse at 31% 70%,#3dbb72 0 14%,transparent 15%),linear-gradient(#50a9ff,#2868d8) !important; }
+.planet-mars { background-image: radial-gradient(circle at 65% 66%,#a94431 0 9%,transparent 10%),linear-gradient(145deg,#fa825b,#b23b29) !important; }
+.selected-planet { z-index: 20; outline: 2px solid rgba(255,255,255,.9); outline-offset: 4px; }
+.planet em { position: absolute; z-index: 30; left: 50%; top: calc(100% + 9px); transform: translateX(-50%); border-radius: 6px; background: rgba(10,15,43,.84); padding: 2px 5px; color: white; font-size: 9px; font-style: normal; font-weight: 800; white-space: nowrap; }
+.saturn-ring { position: absolute; z-index: 10; left: 50%; top: 50%; width: 185%; height: 48%; transform: translate(-50%,-50%) rotate(-13deg); border: 2px solid rgba(245,218,148,.7); border-radius: 50%; }
+
+.planet-chip { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; height: 29px; padding: 0 9px; border: 1px solid rgba(255,255,255,.08); border-radius: 9px; background: rgba(255,255,255,.045); color: #7f89a8; font-size: 10px; font-weight: 700; transition: .18s ease; }
+.planet-chip:hover { background: rgba(255,255,255,.09); color: white; }
+.planet-chip.active { border-color: rgba(167,139,250,.48); background: rgba(139,114,255,.16); color: white; }
+.planet-chip > span { width: 9px; height: 9px; border-radius: 50%; }
+.planet-preview { width: 40px; height: 40px; border: 1px solid rgba(255,255,255,.25); border-radius: 50%; }
+.lab-slider [data-slot='slider-track'] { height: 6px; background: #262e55; }
+.lab-slider [data-slot='slider-range'] { background: linear-gradient(90deg,#6656d9,#a78bfa); }
+.orbit-slider [data-slot='slider-range'] { background: linear-gradient(90deg,#347ab8,#67e8f9); }
+.lab-slider [data-slot='slider-thumb'] { width: 18px; height: 18px; border: 4px solid #8b72ff; box-shadow: 0 0 0 3px rgba(139,114,255,.16); }
+.orbit-slider [data-slot='slider-thumb'] { border-color: #58c8dc; box-shadow: 0 0 0 3px rgba(88,200,220,.14); }
+.insight-card { background: linear-gradient(135deg,rgba(104,71,22,.28),rgba(17,23,53,.98) 55%); }
+
+@keyframes pulse-sun { 0%,100% { transform: scale(.94); opacity: .35; } 50% { transform: scale(1.18); opacity: .8; } }
+@media (max-width:1279px) { .solar-card { min-height: 620px; } .solar-stage { bottom: 72px; } }
+@media (max-width:640px) { .solar-card { min-height: 475px; } .solar-stage { inset: 0 0 62px; transform: scale(1.1); } .sun { width: 42px; height: 42px; } .orbit { transform: translate(-50%,-48%); } .planet-chip { padding: 0 7px; } }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
