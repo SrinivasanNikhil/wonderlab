@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://wonderlab.nsrinivasan.com'),
   title: 'Wonderlab — Science Playground',
   description:
-    'Interactive science labs where young explorers can experiment with space, chemistry and the rules of our world.',
+    'Interactive science labs where young explorers can experiment with space, chemistry, ecosystems, light and the rules of our world.',
   openGraph: {
     title: 'Wonderlab — Build a Solar System',
     description:

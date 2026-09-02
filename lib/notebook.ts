@@ -1,4 +1,4 @@
-export type NotebookLab = 'space' | 'chemistry' | 'ecosystem';
+export type NotebookLab = 'space' | 'chemistry' | 'ecosystem' | 'light';
 
 export type NotebookProfile = {
   id: string;
@@ -190,7 +190,12 @@ function parseEntry(value: unknown): NotebookEntry {
   if (!isRecord(value))
     throw new Error('An experiment in this notebook is damaged.');
   const lab = value.lab;
-  if (lab !== 'space' && lab !== 'chemistry' && lab !== 'ecosystem')
+  if (
+    lab !== 'space' &&
+    lab !== 'chemistry' &&
+    lab !== 'ecosystem' &&
+    lab !== 'light'
+  )
     throw new Error('An experiment has an unknown lab type.');
   const details = isRecord(value.details)
     ? Object.fromEntries(

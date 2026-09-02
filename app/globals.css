@@ -3503,6 +3503,9 @@ button {
 .notebook-entry-ecosystem {
   border-top: 2px solid #34d399;
 }
+.notebook-entry-light {
+  border-top: 2px solid #22d3ee;
+}
 .notebook-entry-top {
   display: grid;
   grid-template-columns: 34px 1fr auto;

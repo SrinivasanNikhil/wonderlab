@@ -21,6 +21,7 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
+  SunMedium,
   Target,
   Trophy,
   Trees,
@@ -369,6 +370,9 @@ function WonderlabHeader() {
           </StaticLink>
           <StaticLink href="/ecosystem">
             <Trees /> Ecosystems
+          </StaticLink>
+          <StaticLink href="/light">
+            <SunMedium /> Light
           </StaticLink>
           <StaticLink href="/notebook">
             <BookOpen /> Notebook

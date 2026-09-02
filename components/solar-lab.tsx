@@ -17,6 +17,7 @@ import {
   Route,
   Scale,
   Sparkles,
+  SunMedium,
   Target,
   Telescope,
   Trees,
@@ -341,6 +342,9 @@ export function SolarLab() {
             </StaticLink>
             <StaticLink href="/ecosystem">
               <Trees /> Ecosystems
+            </StaticLink>
+            <StaticLink href="/light">
+              <SunMedium /> Light
             </StaticLink>
             <StaticLink href="/notebook">
               <BookOpen /> Notebook

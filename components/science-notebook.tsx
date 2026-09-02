@@ -9,6 +9,7 @@ import {
   Orbit,
   Plus,
   ShieldCheck,
+  SunMedium,
   Trash2,
   Trees,
   Upload,
@@ -29,6 +30,7 @@ const LABS: Record<
   space: { name: 'Space', href: '/', icon: <Orbit /> },
   chemistry: { name: 'Chemistry', href: '/chemistry', icon: <FlaskConical /> },
   ecosystem: { name: 'Ecosystems', href: '/ecosystem', icon: <Trees /> },
+  light: { name: 'Light', href: '/light', icon: <SunMedium /> },
 };
 
 export function ScienceNotebook() {
@@ -457,6 +459,9 @@ function NotebookHeader() {
           </StaticLink>
           <StaticLink href="/ecosystem">
             <Trees /> Ecosystems
+          </StaticLink>
+          <StaticLink href="/light">
+            <SunMedium /> Light
           </StaticLink>
           <StaticLink href="/notebook" className="active">
             <BookOpen /> Notebook

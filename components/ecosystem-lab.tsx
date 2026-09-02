@@ -25,6 +25,7 @@ import {
   Sparkles,
   Sprout,
   Sun,
+  SunMedium,
   ThermometerSun,
   Trees,
   TrendingDown,
@@ -179,6 +180,9 @@ function EcosystemHeader() {
           </StaticLink>
           <StaticLink href="/ecosystem" className="active">
             <Trees /> Ecosystems
+          </StaticLink>
+          <StaticLink href="/light">
+            <SunMedium /> Light
           </StaticLink>
           <StaticLink href="/notebook">
             <BookOpen /> Notebook

@@ -23,6 +23,24 @@ void test('a valid exported notebook can be read again', () => {
   assert.deepEqual(parseNotebookFile(JSON.stringify(notebook)), notebook);
 });
 
+void test('light lab discoveries are valid notebook entries', () => {
+  const notebook = createStarterNotebook();
+  notebook.entries.push(
+    makeEntry(notebook.activeProfileId, {
+      lab: 'light',
+      title: 'Mirror target',
+      question: 'Can a mirror guide light to the target?',
+      prediction: 'The beam will bounce upward.',
+      result: 'The target lit up.',
+      details: { Angle: '45°' },
+    }),
+  );
+  assert.equal(
+    parseNotebookFile(JSON.stringify(notebook)).entries[0].lab,
+    'light',
+  );
+});
+
 void test('imports reject malformed files and unknown lab types', () => {
   assert.throws(
     () => parseNotebookFile('not json'),
