@@ -1,0 +1,925 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  Bird,
+  BookOpen,
+  CheckCircle2,
+  CircleDot,
+  CloudRain,
+  Droplets,
+  Eye,
+  EyeOff,
+  Flower2,
+  FlaskConical,
+  Leaf,
+  Lightbulb,
+  Minus,
+  Orbit,
+  PawPrint,
+  Play,
+  Plus,
+  Rabbit,
+  Recycle,
+  RefreshCw,
+  Sparkles,
+  Sprout,
+  Sun,
+  ThermometerSun,
+  Trees,
+  TrendingDown,
+  TrendingUp,
+  Wheat,
+} from 'lucide-react';
+import Link from 'next/link';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { SaveExperimentButton } from '@/components/save-experiment-button';
+import { Slider } from '@/components/ui/slider';
+import {
+  applyEcosystemEvent,
+  DEFAULT_ENVIRONMENT,
+  DEFAULT_POPULATIONS,
+  ecosystemInsights,
+  foodWebLinks,
+  GUIDED_SPECIES,
+  simulateSeasons,
+  SPECIES,
+  speciesById,
+  starterAssessment,
+  type EcosystemEvent,
+  type Environment,
+  type GuidedSpeciesId,
+  type Populations,
+  type SpeciesId,
+  type SpeciesRole,
+} from '@/lib/ecosystem';
+import type { NotebookEntryDraft } from '@/lib/notebook';
+
+type LabMode = 'starter' | 'expanded';
+type Prediction = 'grow' | 'shrink' | 'steady';
+type RunLength = 1 | 3 | 5;
+
+const ROLE_ORDER: { role: SpeciesRole; label: string; hint: string }[] = [
+  {
+    role: 'producer',
+    label: 'Producer',
+    hint: 'Captures energy from sunlight',
+  },
+  {
+    role: 'herbivore',
+    label: 'Plant eater',
+    hint: 'Moves plant energy to animals',
+  },
+  { role: 'predator', label: 'Predator', hint: 'Depends on other animals' },
+  {
+    role: 'decomposer',
+    label: 'Decomposer',
+    hint: 'Returns nutrients to the soil',
+  },
+];
+
+const EVENTS: { id: EcosystemEvent; label: string; icon: React.ReactNode }[] = [
+  { id: 'drought', label: 'Drought', icon: <Sun /> },
+  { id: 'rainy-season', label: 'Rainy season', icon: <CloudRain /> },
+  { id: 'invasive-rabbits', label: 'Rabbit boom', icon: <Rabbit /> },
+  { id: 'habitat-restoration', label: 'Restore habitat', icon: <Trees /> },
+];
+
+export function EcosystemLab() {
+  const [mode, setMode] = useState<LabMode>('starter');
+  return (
+    <main className="min-h-screen bg-background text-foreground">
+      <EcosystemHeader />
+      <div className="mx-auto max-w-[1500px] px-4 pb-16 pt-5 sm:px-6 lg:px-8">
+        <div className="ecosystem-hero">
+          <div>
+            <Badge>Life science · Systems & change</Badge>
+            <h1>Build a living ecosystem</h1>
+            <p>
+              Follow energy through a food web, then change resources and
+              populations to discover how living systems respond.
+            </p>
+          </div>
+          <div className="ecosystem-hero-cycle">
+            <Sun />
+            <span>Energy</span>
+            <Leaf />
+            <span>Life</span>
+            <Recycle />
+            <span>Matter</span>
+          </div>
+        </div>
+        <div
+          className="ecosystem-mode-switcher"
+          role="tablist"
+          aria-label="Ecosystem lab difficulty"
+        >
+          <button
+            role="tab"
+            aria-selected={mode === 'starter'}
+            className={mode === 'starter' ? 'active' : ''}
+            onClick={() => setMode('starter')}
+          >
+            <span>A</span>
+            <div>
+              <strong>Guided Food Web</strong>
+              <small>Learn each role and build a complete meadow</small>
+            </div>
+            <Badge>Starter</Badge>
+          </button>
+          <button
+            role="tab"
+            aria-selected={mode === 'expanded'}
+            className={mode === 'expanded' ? 'active expanded' : ''}
+            onClick={() => setMode('expanded')}
+          >
+            <span>B</span>
+            <div>
+              <strong>Ecosystem Simulator</strong>
+              <small>
+                Control populations, climate and environmental events
+              </small>
+            </div>
+            <Badge>Expanded</Badge>
+          </button>
+        </div>
+        {mode === 'starter' ? <StarterEcosystem /> : <ExpandedEcosystem />}
+        <ModelBoundary />
+      </div>
+    </main>
+  );
+}
+
+function EcosystemHeader() {
+  return (
+    <header className="sticky top-0 z-40 border-b border-white/8 bg-[#090d26]/90 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <Link href="/" className="flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-2xl bg-[linear-gradient(145deg,#34d399,#0f766e)] shadow-[0_0_30px_rgba(52,211,153,.25)]">
+            <Trees className="size-5 text-white" />
+          </span>
+          <span>
+            <strong className="block text-[17px] font-extrabold tracking-tight text-white">
+              Wonderlab
+            </strong>
+            <small className="block text-[10px] font-semibold uppercase tracking-[.18em] text-emerald-300">
+              Science playground
+            </small>
+          </span>
+        </Link>
+        <nav className="subject-nav" aria-label="Science labs">
+          <Link href="/">
+            <Orbit /> Space
+          </Link>
+          <Link href="/chemistry">
+            <FlaskConical /> Chemistry
+          </Link>
+          <Link href="/ecosystem" className="active">
+            <Trees /> Ecosystems
+          </Link>
+          <Link href="/notebook">
+            <BookOpen /> Notebook
+          </Link>
+        </nav>
+        <Badge className="hidden border-emerald-300/20 bg-emerald-300/10 text-emerald-200 sm:flex">
+          Ages 8–13
+        </Badge>
+      </div>
+    </header>
+  );
+}
+
+function StarterEcosystem() {
+  const [selected, setSelected] = useState<GuidedSpeciesId[]>([]);
+  const [checked, setChecked] = useState(false);
+  const [roleClues, setRoleClues] = useState(false);
+  const assessment = starterAssessment(selected);
+  const roles = new Set(selected.map((id) => speciesById(id)?.role));
+  const nextRole = ROLE_ORDER.find((item) =>
+    item.role === 'herbivore'
+      ? !roles.has('herbivore') && !roles.has('omnivore')
+      : !roles.has(item.role),
+  );
+  const toggle = (id: GuidedSpeciesId) => {
+    setChecked(false);
+    setSelected((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : current.length < 8
+          ? [...current, id]
+          : current,
+    );
+  };
+  return (
+    <section className="ecosystem-lab-panel">
+      <div className="ecosystem-mission">
+        <span>
+          <Sparkles />
+        </span>
+        <div>
+          <p>Guided mission</p>
+          <h2>Build a meadow food web with every important role</h2>
+          <small>
+            {roleClues && nextRole
+              ? `Next, find ${nextRole.label.toLowerCase()}: ${nextRole.hint}.`
+              : roleClues
+                ? 'All roles are present. Check your food web!'
+                : 'Choose organisms based on what you know, then check your food web.'}
+          </small>
+        </div>
+        <Badge>
+          {checked || roleClues
+            ? `${4 - assessment.missing.length}/4 roles`
+            : `${selected.length} chosen`}
+        </Badge>
+      </div>
+      <div className="ecosystem-workbench">
+        <Card className="ecosystem-stage-card border-0 py-0 ring-1 ring-white/8">
+          <EcosystemStage selected={selected} populations={null} />
+          <div className="food-paths">
+            <p>Energy pathways</p>
+            {foodWebLinks(selected).length ? (
+              foodWebLinks(selected).map((link) => (
+                <span key={`${link.from}-${link.to}`}>
+                  {speciesById(link.from)?.name} <b>→</b>{' '}
+                  {speciesById(link.to)?.name}
+                </span>
+              ))
+            ) : (
+              <small>Add connected organisms to reveal energy pathways.</small>
+            )}
+          </div>
+        </Card>
+        <div className="ecosystem-side">
+          <Card className="organism-picker border-0 py-0 ring-1 ring-white/8">
+            <div className="ecosystem-card-heading">
+              <div>
+                <p>1 · Choose organisms</p>
+                <strong>Choose up to 8 organisms</strong>
+              </div>
+              <div className="role-clue-actions">
+                <button
+                  aria-pressed={roleClues}
+                  onClick={() => setRoleClues((value) => !value)}
+                >
+                  {roleClues ? <Eye /> : <EyeOff />}
+                  {roleClues ? 'Hide role clues' : 'Show role clues'}
+                </button>
+                <button
+                  onClick={() => {
+                    setSelected([]);
+                    setChecked(false);
+                  }}
+                >
+                  <RefreshCw /> Reset
+                </button>
+              </div>
+            </div>
+            <CardContent className="p-4">
+              <div className="role-progress">
+                {ROLE_ORDER.map((item) => {
+                  const complete =
+                    item.role === 'herbivore'
+                      ? roles.has('herbivore') || roles.has('omnivore')
+                      : roles.has(item.role);
+                  return (
+                    <div
+                      key={item.role}
+                      className={
+                        (roleClues || checked) && complete ? 'complete' : ''
+                      }
+                    >
+                      <span>
+                        {(roleClues || checked) && complete ? (
+                          <CheckCircle2 />
+                        ) : (
+                          roleIcon(item.role)
+                        )}
+                      </span>
+                      <strong>{item.label}</strong>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="starter-organisms">
+                {GUIDED_SPECIES.map((species) => (
+                  <button
+                    key={species.id}
+                    aria-pressed={selected.includes(species.id)}
+                    className={selected.includes(species.id) ? 'selected' : ''}
+                    onClick={() => toggle(species.id)}
+                  >
+                    <span style={{ color: species.color }}>
+                      {speciesIcon(species.id)}
+                    </span>
+                    <div>
+                      <strong>{species.name}</strong>
+                      {roleClues && (
+                        <>
+                          <small>{friendlyRole(species.role)}</small>
+                          <em>{species.description}</em>
+                        </>
+                      )}
+                    </div>
+                    {selected.includes(species.id) && <CheckCircle2 />}
+                  </button>
+                ))}
+              </div>
+              <Button
+                className="ecosystem-check-button"
+                disabled={selected.length < 2}
+                onClick={() => setChecked(true)}
+              >
+                <Leaf /> Check my food web
+              </Button>
+            </CardContent>
+          </Card>
+          {checked && (
+            <Card
+              className={`starter-assessment ${assessment.ready ? 'ready' : ''} border-0 py-0`}
+              aria-live="polite"
+            >
+              <CardContent className="p-4">
+                <span>
+                  {assessment.ready ? <CheckCircle2 /> : <Lightbulb />}
+                </span>
+                <div>
+                  <h3>{assessment.title}</h3>
+                  <p>{assessment.summary}</p>
+                  {!assessment.ready && (
+                    <ul>
+                      {assessment.reasons.map((reason) => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {assessment.ready && (
+                    <small>
+                      Great work! You are ready to take the reins in the
+                      Expanded Lab.
+                    </small>
+                  )}
+                  <SaveExperimentButton
+                    className="notebook-save-result"
+                    experiment={{
+                      lab: 'ecosystem',
+                      title: assessment.ready
+                        ? 'A complete meadow food web'
+                        : 'My food web investigation',
+                      question:
+                        'Can these organisms make a connected meadow food web?',
+                      prediction:
+                        'I chose organisms that I thought could share energy and recycle nutrients.',
+                      result: `${assessment.title} ${assessment.summary}`,
+                      details: {
+                        Organisms: selected
+                          .map((id) => speciesById(id)?.name ?? id)
+                          .join(', '),
+                        'Food links': `${assessment.links.length}`,
+                      },
+                    }}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ExpandedEcosystem() {
+  const [populations, setPopulations] = useState<Populations>({
+    ...DEFAULT_POPULATIONS,
+  });
+  const [environment, setEnvironment] = useState<Environment>({
+    ...DEFAULT_ENVIRONMENT,
+  });
+  const [season, setSeason] = useState(0);
+  const [history, setHistory] = useState<
+    { season: number; populations: Populations }[]
+  >([{ season: 0, populations: { ...DEFAULT_POPULATIONS } }]);
+  const [focus, setFocus] = useState<SpeciesId>('rabbit');
+  const [prediction, setPrediction] = useState<Prediction | null>(null);
+  const [verdict, setVerdict] = useState<string | null>(null);
+  const [lastExperiment, setLastExperiment] =
+    useState<NotebookEntryDraft | null>(null);
+  const [runLength, setRunLength] = useState<RunLength>(1);
+  const insight = ecosystemInsights(populations);
+  const runExperiment = () => {
+    const before = populations[focus];
+    const results = simulateSeasons(populations, environment, runLength);
+    const next = results.at(-1)!;
+    const direction: Prediction =
+      next[focus] > before + 1
+        ? 'grow'
+        : next[focus] < before - 1
+          ? 'shrink'
+          : 'steady';
+    const nextSeason = season + runLength;
+    setPopulations(next);
+    setSeason(nextSeason);
+    setHistory((current) =>
+      [
+        ...current,
+        ...results.map((result, index) => ({
+          season: season + index + 1,
+          populations: result,
+        })),
+      ].slice(-10),
+    );
+    setVerdict(
+      prediction
+        ? prediction === direction
+          ? `After ${runLength} ${runLength === 1 ? 'season' : 'seasons'}, your prediction matched: ${speciesById(focus)?.name} did ${direction === 'grow' ? 'grow' : direction === 'shrink' ? 'shrink' : 'stay fairly steady'}.`
+          : `After ${runLength} ${runLength === 1 ? 'season' : 'seasons'}, ${speciesById(focus)?.name} actually ${direction === 'grow' ? 'grew' : direction === 'shrink' ? 'shrank' : 'stayed fairly steady'}. Surprises help scientists revise ideas.`
+        : null,
+    );
+    setLastExperiment({
+      lab: 'ecosystem',
+      title: `${speciesById(focus)?.name} over ${runLength} ${runLength === 1 ? 'season' : 'seasons'}`,
+      question: `How will ${speciesById(focus)?.name.toLowerCase()} change after ${runLength} ${runLength === 1 ? 'season' : 'seasons'}?`,
+      prediction: prediction
+        ? `I predicted it would ${prediction}.`
+        : 'I ran this experiment without making a prediction.',
+      result: `${speciesById(focus)?.name} went from ${before} to ${next[focus]}.`,
+      details: {
+        Rainfall: `${environment.rainfall}%`,
+        Temperature: `${environment.temperature}%`,
+        'Habitat quality': `${environment.habitat}%`,
+        Seasons: `${season + 1}–${nextSeason}`,
+      },
+    });
+    setPrediction(null);
+  };
+  const reset = () => {
+    setPopulations({ ...DEFAULT_POPULATIONS });
+    setEnvironment({ ...DEFAULT_ENVIRONMENT });
+    setSeason(0);
+    setHistory([{ season: 0, populations: { ...DEFAULT_POPULATIONS } }]);
+    setPrediction(null);
+    setVerdict(null);
+    setLastExperiment(null);
+  };
+  const event = (id: EcosystemEvent) => {
+    const next = applyEcosystemEvent(populations, environment, id);
+    setPopulations(next.populations);
+    setEnvironment(next.environment);
+    setPrediction(null);
+    setVerdict(null);
+    setLastExperiment(null);
+  };
+  return (
+    <section className="ecosystem-lab-panel">
+      <div className="expanded-toolbar">
+        <div>
+          <p>Season {season}</p>
+          <h2>Meadow ecosystem simulator</h2>
+        </div>
+        <div className="expanded-actions">
+          <Button variant="outline" onClick={reset}>
+            <RefreshCw /> Reset meadow
+          </Button>
+          <div className="season-runner">
+            <span>Run for</span>
+            <div className="season-options" aria-label="Number of seasons">
+              {([1, 3, 5] as RunLength[]).map((length) => (
+                <button
+                  key={length}
+                  aria-label={`Run length: ${length} ${length === 1 ? 'season' : 'seasons'}`}
+                  aria-pressed={runLength === length}
+                  onClick={() => setRunLength(length)}
+                >
+                  {length}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Button onClick={runExperiment}>
+            <Play /> Run {runLength} {runLength === 1 ? 'season' : 'seasons'}
+          </Button>
+        </div>
+      </div>
+      <Card className="expanded-instructions border-0 py-0 ring-1 ring-white/8">
+        <CardContent className="p-4">
+          <div className="instruction-heading">
+            <span>
+              <FlaskConical />
+            </span>
+            <div>
+              <p>How to investigate</p>
+              <strong>Change one thing, then look for a pattern</strong>
+            </div>
+          </div>
+          <ol className="instruction-steps">
+            <li>
+              <b>1</b>
+              <span>Choose a species to watch</span>
+            </li>
+            <li>
+              <b>2</b>
+              <span>Change its world or population</span>
+            </li>
+            <li>
+              <b>3</b>
+              <span>Predict what will happen</span>
+            </li>
+            <li>
+              <b>4</b>
+              <span>Run seasons and compare</span>
+            </li>
+          </ol>
+          <div className="investigation-prompts">
+            <span>Try an investigation:</span>
+            <p>
+              <strong>Drought detective</strong> Lower rainfall. Which
+              population changes first?
+            </p>
+            <p>
+              <strong>Predator &amp; prey</strong> Add rabbits. What happens to
+              foxes?
+            </p>
+            <p>
+              <strong>Habitat rescue</strong> Damage habitat, then restore it.
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+      <div className="ecosystem-expanded-grid">
+        <Card className="ecosystem-stage-card expanded border-0 py-0 ring-1 ring-white/8">
+          <EcosystemStage
+            selected={SPECIES.map((item) => item.id)}
+            populations={populations}
+          />
+          <PopulationHistory history={history} focus={focus} />
+          <div className={`ecosystem-insight ${insight.tone}`}>
+            <span>
+              {insight.tone === 'healthy' ? <CheckCircle2 /> : <Lightbulb />}
+            </span>
+            <div>
+              <strong>{insight.title}</strong>
+              <p>{insight.explanation}</p>
+            </div>
+          </div>
+        </Card>
+        <div className="ecosystem-control-column">
+          <Card className="environment-controls border-0 py-0 ring-1 ring-white/8">
+            <div className="ecosystem-card-heading">
+              <div>
+                <p>1 · Change the environment</p>
+                <strong>Resources and habitat</strong>
+              </div>
+            </div>
+            <CardContent className="space-y-4 p-4">
+              <EnvironmentControl
+                icon={<Droplets />}
+                label="Rainfall"
+                value={`${environment.rainfall}%`}
+                hint="Plants need water"
+                slider={
+                  <Slider
+                    min={10}
+                    max={100}
+                    value={[environment.rainfall]}
+                    onValueChange={(value) =>
+                      setEnvironment({
+                        ...environment,
+                        rainfall: firstValue(value),
+                      })
+                    }
+                    aria-label="Rainfall"
+                  />
+                }
+              />
+              <EnvironmentControl
+                icon={<ThermometerSun />}
+                label="Temperature"
+                value={`${environment.temperature}%`}
+                hint="55 is mild for this meadow"
+                slider={
+                  <Slider
+                    min={5}
+                    max={100}
+                    value={[environment.temperature]}
+                    onValueChange={(value) =>
+                      setEnvironment({
+                        ...environment,
+                        temperature: firstValue(value),
+                      })
+                    }
+                    aria-label="Temperature"
+                  />
+                }
+              />
+              <EnvironmentControl
+                icon={<Trees />}
+                label="Habitat quality"
+                value={`${environment.habitat}%`}
+                hint="Space, shelter and plant diversity"
+                slider={
+                  <Slider
+                    min={10}
+                    max={100}
+                    value={[environment.habitat]}
+                    onValueChange={(value) =>
+                      setEnvironment({
+                        ...environment,
+                        habitat: firstValue(value),
+                      })
+                    }
+                    aria-label="Habitat quality"
+                  />
+                }
+              />
+              <div className="ecosystem-events">
+                {EVENTS.map((item) => (
+                  <button key={item.id} onClick={() => event(item.id)}>
+                    {item.icon}
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="population-controls border-0 py-0 ring-1 ring-white/8">
+            <div className="ecosystem-card-heading">
+              <div>
+                <p>2 · Set starting populations</p>
+                <strong>Choose a species to watch</strong>
+              </div>
+            </div>
+            <CardContent className="p-4">
+              <div className="population-list">
+                {SPECIES.map((species) => (
+                  <button
+                    key={species.id}
+                    className={focus === species.id ? 'active' : ''}
+                    onClick={() => {
+                      setFocus(species.id);
+                      setPrediction(null);
+                      setVerdict(null);
+                    }}
+                  >
+                    <span style={{ color: species.color }}>
+                      {speciesIcon(species.id)}
+                    </span>
+                    <div>
+                      <strong>{species.name}</strong>
+                      <small>{friendlyRole(species.role)}</small>
+                    </div>
+                    <div className="population-stepper">
+                      <button
+                        aria-label={`Remove five ${species.name}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setPopulations({
+                            ...populations,
+                            [species.id]: Math.max(
+                              0,
+                              populations[species.id] - 5,
+                            ),
+                          });
+                        }}
+                      >
+                        <Minus />
+                      </button>
+                      <b>{populations[species.id]}</b>
+                      <button
+                        aria-label={`Add five ${species.name}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setPopulations({
+                            ...populations,
+                            [species.id]: Math.min(
+                              180,
+                              populations[species.id] + 5,
+                            ),
+                          });
+                        }}
+                      >
+                        <Plus />
+                      </button>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <div className="ecosystem-prediction">
+                <p>
+                  Before the next run, predict{' '}
+                  {speciesById(focus)?.name.toLowerCase()}:
+                </p>
+                <div>
+                  {(['grow', 'shrink', 'steady'] as Prediction[]).map(
+                    (item) => (
+                      <button
+                        key={item}
+                        aria-pressed={prediction === item}
+                        onClick={() => setPrediction(item)}
+                      >
+                        {item === 'grow' ? (
+                          <TrendingUp />
+                        ) : item === 'shrink' ? (
+                          <TrendingDown />
+                        ) : (
+                          <CircleDot />
+                        )}
+                        {item}
+                      </button>
+                    ),
+                  )}
+                </div>
+                {verdict && <small>{verdict}</small>}
+                {lastExperiment && (
+                  <SaveExperimentButton
+                    experiment={lastExperiment}
+                    className="notebook-save-result"
+                  />
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function EcosystemStage({
+  selected,
+  populations,
+}: {
+  selected: GuidedSpeciesId[];
+  populations: Populations | null;
+}) {
+  return (
+    <div className="ecosystem-stage">
+      <div className="ecosystem-sky">
+        <Sun />
+        <CloudRain />
+      </div>
+      <div className="ecosystem-ground">
+        <div className="ecosystem-soil">
+          <Recycle /> Nutrients return to soil
+        </div>
+        {selected.map((id, index) => {
+          const species = speciesById(id)!;
+          return (
+            <div
+              key={id}
+              className={`ecosystem-organism organism-${id}`}
+              style={
+                {
+                  '--organism-index': index,
+                  '--organism-color': species.color,
+                } as React.CSSProperties
+              }
+            >
+              <span>{speciesIcon(id)}</span>
+              <strong>{species.name}</strong>
+              {populations && id in populations && (
+                <b>{populations[id as SpeciesId]}</b>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="ecosystem-stage-caption">
+        <span>
+          <Sun /> Sunlight powers producers
+        </span>
+        <span>
+          <Leaf /> Food moves energy
+        </span>
+        <span>
+          <Recycle /> Matter cycles
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function PopulationHistory({
+  history,
+  focus,
+}: {
+  history: { season: number; populations: Populations }[];
+  focus: SpeciesId;
+}) {
+  const maximum = Math.max(
+    10,
+    ...history.map((item) => item.populations[focus]),
+  );
+  return (
+    <div className="population-history">
+      <div>
+        <p>{speciesById(focus)?.name} over time</p>
+        <strong>{history.at(-1)?.populations[focus]} organisms</strong>
+      </div>
+      <div className="history-bars">
+        {history.map((item) => (
+          <span
+            key={item.season}
+            style={{
+              height: `${Math.max(6, (item.populations[focus] / maximum) * 100)}%`,
+            }}
+            title={`Season ${item.season}: ${item.populations[focus]}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EnvironmentControl({
+  icon,
+  label,
+  value,
+  hint,
+  slider,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  hint: string;
+  slider: React.ReactNode;
+}) {
+  return (
+    <div className="environment-control">
+      <div>
+        <span>{icon}</span>
+        <div>
+          <strong>{label}</strong>
+          <small>{hint}</small>
+        </div>
+        <b>{value}</b>
+      </div>
+      {slider}
+    </div>
+  );
+}
+function ModelBoundary() {
+  return (
+    <Card className="ecosystem-boundary mt-5 border-0 py-0 ring-1 ring-white/8">
+      <CardContent className="flex gap-3 p-4">
+        <span>
+          <Lightbulb />
+        </span>
+        <div>
+          <strong>Simplified ecosystem model</strong>
+          <p>
+            Populations represent groups, seasons are compressed, and the rules
+            show cause-and-effect patterns—not exact forecasts. Real ecosystems
+            include many more species, relationships, chance events and human
+            influences.
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+function speciesIcon(id: GuidedSpeciesId) {
+  return {
+    grass: <Sprout />,
+    wildflowers: <Flower2 />,
+    rabbit: <Rabbit />,
+    mouse: <Wheat />,
+    fox: <PawPrint />,
+    hawk: <Bird />,
+    fungi: <Recycle />,
+    clover: <Leaf />,
+    'berry-bush': <Flower2 />,
+    caterpillar: <CircleDot />,
+    deer: <PawPrint />,
+    squirrel: <Wheat />,
+    frog: <Droplets />,
+    snake: <Sparkles />,
+    owl: <Bird />,
+    bacteria: <CircleDot />,
+    earthworm: <Recycle />,
+  }[id];
+}
+function roleIcon(role: SpeciesRole) {
+  return {
+    producer: <Sun />,
+    herbivore: <Leaf />,
+    omnivore: <Wheat />,
+    predator: <PawPrint />,
+    decomposer: <Recycle />,
+  }[role];
+}
+function friendlyRole(role: SpeciesRole) {
+  return {
+    producer: 'Producer',
+    herbivore: 'Plant eater',
+    omnivore: 'Flexible eater',
+    predator: 'Predator',
+    decomposer: 'Decomposer',
+  }[role];
+}
+function firstValue(value: number | readonly number[]) {
+  return Array.isArray(value) ? value[0] : value;
+}

@@ -1,172 +1,965 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Atom, BookOpen, ChevronDown, Gauge, Info, Lightbulb, Pause, Play, RotateCcw, Rocket, Sparkles, Volume2 } from 'lucide-react';
+import {
+  Activity,
+  Atom,
+  BookOpen,
+  CircleDot,
+  FlaskConical,
+  Gauge,
+  Lightbulb,
+  Orbit,
+  Pause,
+  Play,
+  RefreshCw,
+  Rocket,
+  Route,
+  Scale,
+  Sparkles,
+  Target,
+  Telescope,
+  Trees,
+  Zap,
+} from 'lucide-react';
+import Link from 'next/link';
 
+import { OrbitCanvas } from '@/components/orbit-canvas';
+import { SaveExperimentButton } from '@/components/save-experiment-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
+import {
+  DAYS_PER_YEAR,
+  EARTH_MASS_SOLAR,
+  PLANET_PRESETS,
+  centerMomentumFrame,
+  createSolarSystem,
+  distanceBetween,
+  moveBodyToOrbit,
+  orbitalPeriod,
+  predictPath,
+  radiusFromMassAndDensity,
+  stepSystem,
+  surfaceGravityMS2,
+  systemEnergy,
+  type Body,
+  type CollisionMode,
+  type Vec2,
+} from '@/lib/physics';
 
-type Planet = { name: string; color: string; glow: string; distance: number; mass: number; radius: number; year: number; start: number };
+type Stage = 1 | 2 | 3;
+type SetupMode = 'circular' | 'preserve';
+type SavedLaunch = {
+  id: string;
+  planetName: string;
+  mass: string;
+  distance: string;
+  speed: string;
+  prediction: string;
+};
 
-const PLANETS: Planet[] = [
-  { name: 'Mercury', color: '#b9afa4', glow: '#efe5d6', distance: 0.39, mass: 0.055, radius: 3.5, year: 0.24, start: 0.2 },
-  { name: 'Venus', color: '#edae61', glow: '#ffe1a2', distance: 0.72, mass: 0.815, radius: 5, year: 0.62, start: 2.1 },
-  { name: 'Earth', color: '#3b82f6', glow: '#7dd3fc', distance: 1, mass: 1, radius: 5.5, year: 1, start: 3.5 },
-  { name: 'Mars', color: '#df6946', glow: '#ff9d76', distance: 1.52, mass: 0.107, radius: 4.2, year: 1.88, start: 5.2 },
-  { name: 'Jupiter', color: '#d6a374', glow: '#f5c793', distance: 5.2, mass: 317.8, radius: 10.5, year: 11.86, start: 1.2 },
-  { name: 'Saturn', color: '#e2c481', glow: '#ffe5a6', distance: 9.54, mass: 95.2, radius: 9.2, year: 29.45, start: 4.25 },
-  { name: 'Uranus', color: '#73d6de', glow: '#b5f5f4', distance: 19.2, mass: 14.5, radius: 7, year: 84, start: 2.8 },
-  { name: 'Neptune', color: '#4e72e8', glow: '#90a8ff', distance: 30.06, mass: 17.1, radius: 6.8, year: 164.8, start: 5.65 },
+const MISSIONS = [
+  {
+    stage: 1 as const,
+    short: 'Orbit Lab',
+    title: 'Make one planet orbit',
+    icon: Orbit,
+  },
+  {
+    stage: 2 as const,
+    short: 'Gravity Lab',
+    title: 'Change a solar system',
+    icon: Sparkles,
+  },
+  {
+    stage: 3 as const,
+    short: 'Cosmic Lab',
+    title: 'Invent the rules',
+    icon: FlaskConical,
+  },
 ];
 
-const ORBIT_RADII = [8.5, 12.5, 17, 21.5, 29.5, 36.5, 43.5, 49];
+const SPEEDS = [
+  { label: 'Slow', days: 15 },
+  { label: 'Cruise', days: 60 },
+  { label: 'Fast', days: 180 },
+];
 
-function formatNumber(value: number) {
-  if (value >= 100) return value.toFixed(0);
-  if (value >= 10) return value.toFixed(1);
-  if (value >= 1) return value.toFixed(2).replace(/0$/, '');
-  return value.toFixed(3).replace(/0+$/, '');
-}
+const emptyTrails = (): Record<string, Vec2[]> => ({});
 
 export function SolarLab() {
-  const [selected, setSelected] = useState(2);
-  const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState(1);
+  const [stage, setStage] = useState<Stage>(1);
+  const [selectedId, setSelectedId] = useState('earth');
+  const [bodies, setBodies] = useState<Body[]>(() =>
+    createSolarSystem(['earth']),
+  );
+  const [playing, setPlaying] = useState(false);
+  const [speedDays, setSpeedDays] = useState(60);
   const [massScale, setMassScale] = useState(1);
+  const [extremeMass, setExtremeMass] = useState(false);
   const [distanceScale, setDistanceScale] = useState(1);
-  const [elapsed, setElapsed] = useState(0);
+  const [density, setDensity] = useState(PLANET_PRESETS[2].density);
+  const [velocityScale, setVelocityScale] = useState(1);
+  const [setupMode, setSetupMode] = useState<SetupMode>('circular');
+  const [collisionMode, setCollisionMode] = useState<CollisionMode>('merge');
+  const [showPrediction, setShowPrediction] = useState(true);
+  const [showVelocity, setShowVelocity] = useState(false);
+  const [showCenter, setShowCenter] = useState(true);
+  const [overview, setOverview] = useState(false);
+  const [trails, setTrails] = useState<Record<string, Vec2[]>>(emptyTrails);
+  const [prediction, setPrediction] = useState<Vec2[]>([]);
+  const [simulatedYears, setSimulatedYears] = useState(0);
+  const [eventMessage, setEventMessage] = useState(
+    'Ready. Make a prediction, then launch your experiment.',
+  );
+  const [energyBaseline, setEnergyBaseline] = useState(() =>
+    systemEnergy(createSolarSystem(['earth'])),
+  );
+  const [lastLaunch, setLastLaunch] = useState<SavedLaunch | null>(null);
   const lastFrame = useRef<number | null>(null);
-  const planet = PLANETS[selected];
+  const trailFrame = useRef(0);
+
+  const preset =
+    PLANET_PRESETS.find((planet) => planet.id === selectedId) ??
+    PLANET_PRESETS[2];
+  const selectedBody =
+    bodies.find((body) => body.id === selectedId) ??
+    bodies.find((body) => body.id !== 'sun');
+  const presetMassSolar = preset.massEarth * EARTH_MASS_SOLAR;
+  const extremeMassMaximum = Math.max(5, 1 / presetMassSolar);
+  const experimentMassSolar = presetMassSolar * massScale;
+  const massReadout = extremeMass
+    ? `${format(massScale)}× · ${format(experimentMassSolar, 3)} Sun`
+    : `${format(massScale)}× real`;
+  const firstValue = (value: number | readonly number[]): number =>
+    typeof value === 'number' ? value : value[0];
+  const makeBase = (nextStage: Stage, planetId = selectedId) =>
+    nextStage === 1 ? createSolarSystem([planetId]) : createSolarSystem();
+
+  const buildExperiment = (nextStage = stage) => {
+    let next = makeBase(nextStage);
+    const target = next.find((body) => body.id === selectedId);
+    if (target) {
+      target.mass = preset.massEarth * EARTH_MASS_SOLAR * massScale;
+      target.density = density;
+      target.radius = radiusFromMassAndDensity(target.mass, density);
+      target.visualRadius = Math.max(
+        4,
+        Math.min(
+          16,
+          4 +
+            Math.log10(Math.max(target.mass / EARTH_MASS_SOLAR, 0.01) + 1) * 4,
+        ),
+      );
+      next = moveBodyToOrbit(
+        next,
+        selectedId,
+        preset.distanceAU * distanceScale,
+        setupMode,
+        velocityScale,
+      );
+      next = centerMomentumFrame(next);
+    }
+    return next;
+  };
+
+  const launch = () => {
+    const next = buildExperiment();
+    setBodies(next);
+    setTrails(emptyTrails());
+    setSimulatedYears(0);
+    setEnergyBaseline(systemEnergy(next));
+    setEventMessage(
+      stage === 1
+        ? extremeMass
+          ? `At ${format(experimentMassSolar, 3)} solar masses, ${preset.name} can pull the Sun into a clearly visible partner orbit.`
+          : orbitLaunchMessage(setupMode, distanceScale, velocityScale)
+        : `${preset.name}'s new starting conditions are live. Every body is now pulling on every other body.`,
+    );
+    setPrediction(
+      showPrediction
+        ? predictPath(next, selectedId, stage === 1 ? 0.002 : 0.006, 360)
+        : [],
+    );
+    setLastLaunch({
+      id: `${Date.now()}-${Math.random()}`,
+      planetName: preset.name,
+      mass: massReadout,
+      distance: `${format(distanceScale)}× real`,
+      speed: `${format(velocityScale)}× circular speed`,
+      prediction: showPrediction
+        ? 'I expected the dotted path to show the likely orbit.'
+        : 'I watched without showing a predicted path.',
+    });
+    setPlaying(true);
+  };
+
+  const resetControls = (planetId = selectedId) => {
+    const nextPreset =
+      PLANET_PRESETS.find((planet) => planet.id === planetId) ??
+      PLANET_PRESETS[2];
+    setMassScale(1);
+    setExtremeMass(false);
+    setDistanceScale(1);
+    setDensity(nextPreset.density);
+    setVelocityScale(1);
+    setSetupMode('circular');
+  };
+
+  const resetSimulation = (nextStage = stage, planetId = selectedId) => {
+    const next =
+      nextStage === 1 ? createSolarSystem([planetId]) : createSolarSystem();
+    setBodies(next);
+    setPlaying(false);
+    setTrails(emptyTrails());
+    setPrediction(
+      predictPath(next, planetId, nextStage === 1 ? 0.002 : 0.006, 360),
+    );
+    setSimulatedYears(0);
+    setEnergyBaseline(systemEnergy(next));
+    setEventMessage(
+      'Back to the real solar system. Change one thing and try again.',
+    );
+    setLastLaunch(null);
+  };
+
+  const chooseStage = (nextStage: Stage) => {
+    setStage(nextStage);
+    setOverview(nextStage > 1);
+    setShowVelocity(nextStage === 3);
+    resetControls();
+    resetSimulation(nextStage);
+  };
+
+  const choosePlanet = (planetId: string) => {
+    setSelectedId(planetId);
+    resetControls(planetId);
+    resetSimulation(stage, planetId);
+  };
 
   useEffect(() => {
     let frame = 0;
     const tick = (now: number) => {
       if (lastFrame.current === null) lastFrame.current = now;
-      const delta = Math.min((now - lastFrame.current) / 1000, 0.05);
+      const realDelta = Math.min((now - lastFrame.current) / 1000, 0.05);
       lastFrame.current = now;
-      if (playing) setElapsed((value) => value + delta * speed);
+      if (playing) {
+        const yearsToRun = (realDelta * speedDays) / DAYS_PER_YEAR;
+        setBodies((current) => {
+          const selected = current.find((body) => body.id === selectedId);
+          const central = current.find((body) => body.id === 'sun');
+          const currentDistance =
+            selected && central
+              ? distanceBetween(selected.position, central.position)
+              : 1;
+          const period =
+            selected && central
+              ? orbitalPeriod(
+                  central.mass,
+                  selected.mass,
+                  Math.max(currentDistance, 0.05),
+                )
+              : 1;
+          const fixedStep = Math.min(0.001, period / 720);
+          const steps = Math.max(
+            1,
+            Math.min(80, Math.ceil(yearsToRun / fixedStep)),
+          );
+          const dt = yearsToRun / steps;
+          let next = current;
+          let collisionText = '';
+          for (let index = 0; index < steps; index += 1) {
+            const result = stepSystem(
+              next,
+              dt,
+              stage === 3 ? collisionMode : 'merge',
+            );
+            next = result.bodies;
+            if (result.events[0]) collisionText = result.events[0].message;
+          }
+          if (collisionText) {
+            setEventMessage(collisionText);
+            setPlaying(false);
+          }
+          trailFrame.current += 1;
+          if (trailFrame.current % 4 === 0) {
+            setTrails((currentTrails) => {
+              const updated = { ...currentTrails };
+              for (const body of next)
+                updated[body.id] = [
+                  ...(updated[body.id] ?? []),
+                  { ...body.position },
+                ].slice(-420);
+              return updated;
+            });
+          }
+          return next;
+        });
+        setSimulatedYears((value) => value + yearsToRun);
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, speed]);
+  }, [collisionMode, playing, selectedId, speedDays, stage]);
 
-  const changedYear = planet.year * Math.pow(distanceScale, 1.5);
-  const changedMass = planet.mass * massScale;
-  const gravityScale = massScale / Math.pow(Math.cbrt(massScale), 2);
-  const earthGravity = 9.81 * (planet.mass / Math.pow(planet.radius / 5.5, 2)) * gravityScale;
-  const jumpHeight = Math.max(0.25, 0.5 / Math.max(earthGravity / 9.81, 0.08));
-
-  const insight = useMemo(() => {
-    if (distanceScale > 1.08) return `Moving ${planet.name} farther out makes its journey longer — and the Sun's pull weaker.`;
-    if (distanceScale < 0.92) return `Closer to the Sun, ${planet.name} races around its shorter orbit.`;
-    if (massScale > 1.08) return `More mass gives ${planet.name} stronger surface gravity. You would feel heavier there!`;
-    if (massScale < 0.92) return `With less mass, ${planet.name}'s gravity weakens. Imagine the giant jumps!`;
-    return `Try changing ${planet.name}'s mass or orbit. Watch the numbers and the path respond.`;
-  }, [distanceScale, massScale, planet.name]);
-
-  const reset = () => { setMassScale(1); setDistanceScale(1); };
-  const selectPlanet = (index: number) => { setSelected(index); setMassScale(1); setDistanceScale(1); };
-  const firstValue = (value: number | readonly number[]): number => typeof value === 'number' ? value : value[0];
+  const metrics = useMemo(
+    () => getMetrics(bodies, selectedId, energyBaseline),
+    [bodies, selectedId, energyBaseline],
+  );
+  const maxDistance = overview
+    ? 33
+    : Math.max(1.4, (metrics.distance || preset.distanceAU) * 1.45);
+  const currentMission = MISSIONS[stage - 1];
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-white/8 bg-[#090d26]/88 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-40 border-b border-white/8 bg-[#090d26]/90 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <div className="grid size-10 place-items-center rounded-2xl bg-[linear-gradient(145deg,#8b5cf6,#4f46e5)] shadow-[0_0_30px_rgba(124,88,255,.35)]"><Atom className="size-5 text-white" /></div>
-            <div><p className="font-heading text-[17px] font-extrabold tracking-tight text-white">Wonderlab</p><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-violet-300">Science playground</p></div>
+            <div className="grid size-10 place-items-center rounded-2xl bg-[linear-gradient(145deg,#8b5cf6,#4f46e5)] shadow-[0_0_30px_rgba(124,88,255,.35)]">
+              <Atom className="size-5 text-white" />
+            </div>
+            <div>
+              <p className="text-[17px] font-extrabold tracking-tight text-white">
+                Wonderlab
+              </p>
+              <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-violet-300">
+                Science playground
+              </p>
+            </div>
           </div>
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
-            <Button variant="ghost" className="h-9 rounded-xl bg-white/8 px-4 text-white hover:bg-white/12 hover:text-white"><Rocket /> Explore</Button>
-            <Button variant="ghost" className="h-9 rounded-xl px-4 text-slate-400 hover:bg-white/8 hover:text-white"><BookOpen /> My discoveries</Button>
+          <nav className="subject-nav" aria-label="Science labs">
+            <Link href="/" className="active">
+              <Orbit /> Space
+            </Link>
+            <Link href="/chemistry">
+              <FlaskConical /> Chemistry
+            </Link>
+            <Link href="/ecosystem">
+              <Trees /> Ecosystems
+            </Link>
+            <Link href="/notebook">
+              <BookOpen /> Notebook
+            </Link>
           </nav>
-          <Button variant="outline" className="h-9 rounded-xl border-white/12 bg-white/6 px-3 text-slate-200 hover:bg-white/12 hover:text-white"><span className="grid size-6 place-items-center rounded-full bg-[#f5bf56] text-[11px] font-black text-[#29204d]">NS</span><span className="hidden sm:inline">Explorer</span><ChevronDown className="size-3.5" /></Button>
+          <Badge className="hidden border-emerald-300/20 bg-emerald-300/10 text-emerald-200 sm:flex">
+            <span className="size-1.5 rounded-full bg-emerald-300" /> Real
+            gravity model
+          </Badge>
         </div>
       </header>
 
       <div className="mx-auto max-w-[1500px] px-4 pb-12 pt-5 sm:px-6 lg:px-8">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="mb-1.5 flex items-center gap-2"><Badge className="h-5 border-violet-400/20 bg-violet-400/12 px-2 text-[10px] font-bold uppercase tracking-[.14em] text-violet-200">Space lab · 01</Badge><span className="text-xs text-slate-500">Ages 8–12</span></div>
-            <h1 className="font-heading text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Build a solar system</h1>
-            <p className="mt-1 text-sm text-slate-400">Choose a planet, change the rules, and see what happens.</p>
+            <Badge className="mb-2 bg-violet-400/12 text-[10px] uppercase tracking-[.14em] text-violet-200">
+              Space lab · Forces & motion
+            </Badge>
+            <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              Build a solar system
+            </h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Predict, change, run, and discover what gravity really does.
+            </p>
           </div>
-          <Button variant="ghost" className="rounded-xl text-slate-400 hover:bg-white/7 hover:text-white" aria-label="Turn sound on"><Volume2 /> Sound on</Button>
+          <Button
+            variant="outline"
+            className="h-10 rounded-xl border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
+            onClick={() => {
+              resetControls();
+              resetSimulation();
+            }}
+          >
+            <RefreshCw /> Reset to real
+          </Button>
         </div>
 
-        <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_350px]">
-          <Card className="solar-card relative min-h-[570px] border-0 py-0 ring-1 ring-white/10">
-            <div className="absolute left-4 top-4 z-20 flex items-center gap-2 sm:left-5 sm:top-5">
-              <div className="flex rounded-xl border border-white/10 bg-[#0a0f2b]/85 p-1 shadow-xl backdrop-blur-md">
-                <Button size="icon" className="size-9 rounded-lg bg-white text-[#171334] hover:bg-slate-100" onClick={() => setPlaying(!playing)} aria-label={playing ? 'Pause the solar system' : 'Play the solar system'}>{playing ? <Pause /> : <Play />}</Button>
-                <Button variant="ghost" className="h-9 rounded-lg px-3 text-xs text-slate-300 hover:bg-white/8 hover:text-white" onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}><Gauge /> {speed}× speed</Button>
+        <section
+          className="mission-switcher mb-4"
+          aria-label="Choose a learning stage"
+        >
+          {MISSIONS.map((mission) => {
+            const Icon = mission.icon;
+            return (
+              <button
+                key={mission.stage}
+                className={`mission-tab ${stage === mission.stage ? 'active' : ''}`}
+                onClick={() => chooseStage(mission.stage)}
+              >
+                <span className="mission-number">{mission.stage}</span>
+                <Icon />
+                <span>
+                  <strong>{mission.short}</strong>
+                  <small>{mission.title}</small>
+                </span>
+              </button>
+            );
+          })}
+        </section>
+
+        <section className="solar-workspace grid gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">
+          <Card className="simulation-card relative min-h-[590px] border-0 py-0 ring-1 ring-white/10">
+            <div className="absolute left-4 top-4 z-20 flex rounded-xl border border-white/10 bg-[#090e29]/88 p-1 shadow-xl backdrop-blur-md">
+              <Button
+                size="icon"
+                className="size-10 rounded-lg bg-white text-[#171334] hover:bg-slate-100"
+                onClick={() => setPlaying(!playing)}
+                aria-label={playing ? 'Pause simulation' : 'Run simulation'}
+              >
+                {playing ? <Pause /> : <Play />}
+              </Button>
+              {SPEEDS.map((option) => (
+                <Button
+                  key={option.days}
+                  variant="ghost"
+                  className={`h-10 rounded-lg px-2.5 text-xs ${speedDays === option.days ? 'bg-violet-400/16 text-violet-100' : 'text-slate-400 hover:bg-white/8 hover:text-white'}`}
+                  onClick={() => setSpeedDays(option.days)}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+            <div className="absolute right-4 top-4 z-20 flex gap-1 rounded-xl border border-white/10 bg-[#090e29]/80 p-1 backdrop-blur-md">
+              <Button
+                variant="ghost"
+                className={`h-9 rounded-lg px-2.5 text-xs ${overview ? 'bg-white/10 text-white' : 'text-slate-400'}`}
+                onClick={() => setOverview(!overview)}
+              >
+                <Telescope /> {overview ? 'Overview' : 'Focus'}
+              </Button>
+            </div>
+            <div className="absolute inset-0">
+              <OrbitCanvas
+                bodies={bodies}
+                selectedId={selectedId}
+                trails={trails}
+                prediction={showPrediction ? prediction : []}
+                maxDistance={maxDistance}
+                showVelocity={showVelocity}
+                showCenter={showCenter}
+              />
+            </div>
+            <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#080c22] via-[#080c22]/90 to-transparent px-4 pb-4 pt-20 sm:px-5">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[.15em] text-violet-300">
+                    Mission {stage}
+                  </p>
+                  <p className="text-sm font-bold text-white">
+                    {currentMission.title}
+                  </p>
+                </div>
+                <p className="hidden max-w-md text-right text-xs text-slate-400 sm:block">
+                  {eventMessage}
+                </p>
               </div>
-            </div>
-            <div className="absolute right-4 top-4 z-20 hidden rounded-xl border border-white/10 bg-[#0a0f2b]/75 px-3 py-2 text-xs text-slate-300 backdrop-blur-md sm:block"><span className="mr-2 inline-block size-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />Model running</div>
-            <div className="solar-stage" aria-label="Animated model of the solar system">
-              <div className="star-field" />
-              <div className="sun" aria-label="Sun"><span /></div>
-              {PLANETS.map((item, index) => {
-                const isSelected = index === selected;
-                const radius = ORBIT_RADII[index] * (isSelected ? distanceScale : 1);
-                const period = isSelected ? changedYear : item.year;
-                const angle = item.start + elapsed / Math.max(Math.sqrt(period), 0.25) * 0.23;
-                const size = Math.max(8, Math.min(26, item.radius * (isSelected ? Math.cbrt(massScale) : 1) * 1.65));
-                return (
-                  <button key={item.name} className={`orbit ${isSelected ? 'selected-orbit' : ''}`} style={{ width: `${radius * 2}%`, height: `${radius * 1.22}%` }} onClick={() => selectPlanet(index)} aria-label={`Select ${item.name}`}>
-                    <span className={`planet planet-${item.name.toLowerCase()} ${isSelected ? 'selected-planet' : ''}`} style={{ width: size, height: size, left: `${50 + Math.cos(angle) * 50}%`, top: `${50 + Math.sin(angle) * 50}%`, background: item.color, boxShadow: `0 0 ${isSelected ? 25 : 10}px ${item.glow}${isSelected ? 'aa' : '55'}` }}>
-                      {item.name === 'Saturn' && <i className="saturn-ring" />}{isSelected && <em>{item.name}</em>}
-                    </span>
+              <div
+                className="flex gap-2 overflow-x-auto pb-1"
+                aria-label="Choose a planet"
+              >
+                {PLANET_PRESETS.map((planet) => (
+                  <button
+                    key={planet.id}
+                    onClick={() => choosePlanet(planet.id)}
+                    className={`planet-chip ${selectedId === planet.id ? 'active' : ''}`}
+                  >
+                    <span style={{ background: planet.color }} />
+                    {planet.name}
                   </button>
-                );
-              })}
-            </div>
-            <div className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-4 bg-gradient-to-t from-[#090d27] via-[#090d27]/78 to-transparent px-4 pb-4 pt-20 sm:px-5 sm:pb-5">
-              <div className="flex min-w-0 gap-2 overflow-x-auto pb-1" aria-label="Choose a planet">
-                {PLANETS.map((item, index) => <button key={item.name} onClick={() => selectPlanet(index)} className={`planet-chip ${selected === index ? 'active' : ''}`} aria-pressed={selected === index}><span style={{ background: item.color, boxShadow: `0 0 8px ${item.glow}66` }} />{item.name}</button>)}
+                ))}
               </div>
             </div>
           </Card>
 
           <aside className="space-y-4">
             <Card className="border-0 bg-[#111735] py-0 ring-1 ring-white/10">
-              <div className="flex items-center justify-between border-b border-white/8 px-5 py-4"><div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-violet-300">Experimenting with</p><h2 className="mt-0.5 font-heading text-xl font-extrabold text-white">{planet.name}</h2></div><div className="planet-preview" style={{ background: planet.color, boxShadow: `0 0 25px ${planet.glow}88` }} /></div>
-              <CardContent className="space-y-6 p-5">
+              <div className="flex items-center justify-between border-b border-white/8 px-5 py-4">
                 <div>
-                  <div className="mb-3 flex items-center justify-between"><label htmlFor="mass-slider" className="flex items-center gap-2 text-sm font-bold text-slate-100"><span className="grid size-7 place-items-center rounded-lg bg-violet-400/12 text-violet-300"><Sparkles className="size-3.5" /></span>Planet mass</label><output className="rounded-lg bg-white/7 px-2 py-1 font-mono text-xs font-bold text-violet-200">{formatNumber(massScale)}×</output></div>
-                  <Slider id="mass-slider" min={0.25} max={3} step={0.05} value={[massScale]} onValueChange={(value) => setMassScale(firstValue(value))} className="lab-slider" aria-label="Planet mass" />
-                  <div className="mt-2 flex justify-between text-[10px] font-medium text-slate-500"><span>Lighter</span><span>Real mass</span><span>Heavier</span></div>
+                  <p className="text-[10px] font-bold uppercase tracking-[.16em] text-cyan-300">
+                    Change one thing
+                  </p>
+                  <h2 className="mt-0.5 text-xl font-extrabold text-white">
+                    {preset.name} experiment
+                  </h2>
                 </div>
-                <div>
-                  <div className="mb-3 flex items-center justify-between"><label htmlFor="orbit-slider" className="flex items-center gap-2 text-sm font-bold text-slate-100"><span className="grid size-7 place-items-center rounded-lg bg-cyan-400/12 text-cyan-300"><Rocket className="size-3.5" /></span>Orbit distance</label><output className="rounded-lg bg-white/7 px-2 py-1 font-mono text-xs font-bold text-cyan-200">{formatNumber(planet.distance * distanceScale)} AU</output></div>
-                  <Slider id="orbit-slider" min={0.65} max={1.45} step={0.01} value={[distanceScale]} onValueChange={(value) => setDistanceScale(firstValue(value))} className="lab-slider orbit-slider" aria-label="Orbit distance" />
-                  <div className="mt-2 flex justify-between text-[10px] font-medium text-slate-500"><span>Closer</span><span>Real orbit</span><span>Farther</span></div>
-                </div>
-                <div className="grid grid-cols-3 gap-2"><Metric label="Mass" value={`${formatNumber(changedMass)}×`} sub="Earth" /><Metric label="Gravity" value={`${formatNumber(earthGravity)} m/s²`} sub="Surface" /><Metric label="One year" value={`${formatNumber(changedYear)} yr`} sub="Earth years" /></div>
-                <Button variant="outline" className="h-10 w-full rounded-xl border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white" onClick={reset} disabled={massScale === 1 && distanceScale === 1}><RotateCcw /> Reset {planet.name}</Button>
+                <div
+                  className="planet-preview"
+                  style={{
+                    background: preset.color,
+                    boxShadow: `0 0 24px ${preset.color}88`,
+                  }}
+                />
+              </div>
+              <CardContent className="space-y-5 p-5">
+                <Control
+                  icon={<Scale />}
+                  label="Planet mass"
+                  value={massReadout}
+                  hint={
+                    extremeMass
+                      ? 'Log scale: planet-sized to star-sized'
+                      : "Changes gravity and the Sun's wobble"
+                  }
+                  action={
+                    <label
+                      htmlFor="extreme-mass-switch"
+                      className="flex cursor-pointer items-center gap-2 text-[9px] font-bold text-amber-300"
+                    >
+                      <Switch
+                        id="extreme-mass-switch"
+                        size="sm"
+                        checked={extremeMass}
+                        onCheckedChange={(checked) => {
+                          setExtremeMass(checked);
+                          if (!checked)
+                            setMassScale((value) =>
+                              Math.min(value, stage === 3 ? 20 : 5),
+                            );
+                        }}
+                        aria-label="Enable extreme mass range"
+                      />{' '}
+                      Extreme
+                    </label>
+                  }
+                >
+                  {extremeMass ? (
+                    <Slider
+                      min={Math.log10(0.25)}
+                      max={Math.log10(extremeMassMaximum)}
+                      step={0.01}
+                      value={[Math.log10(massScale)]}
+                      onValueChange={(value) =>
+                        setMassScale(10 ** firstValue(value))
+                      }
+                      className="lab-slider extreme-slider"
+                      aria-label="Extreme planet mass on a logarithmic scale"
+                    />
+                  ) : (
+                    <Slider
+                      min={0.25}
+                      max={stage === 3 ? 20 : 5}
+                      step={0.05}
+                      value={[massScale]}
+                      onValueChange={(value) => setMassScale(firstValue(value))}
+                      className="lab-slider"
+                      aria-label="Planet mass"
+                    />
+                  )}
+                  {extremeMass && (
+                    <div className="mt-2 flex justify-between text-[9px] font-medium text-slate-500">
+                      <span>Planet</span>
+                      <span>Jupiter-like</span>
+                      <span>1 Sun</span>
+                    </div>
+                  )}
+                </Control>
+                <Control
+                  icon={<Route />}
+                  label="Starting distance"
+                  value={`${format(preset.distanceAU * distanceScale)} AU`}
+                  hint="Changes the starting position"
+                >
+                  <Slider
+                    min={0.35}
+                    max={1.8}
+                    step={0.01}
+                    value={[distanceScale]}
+                    onValueChange={(value) =>
+                      setDistanceScale(firstValue(value))
+                    }
+                    className="lab-slider cyan-slider"
+                    aria-label="Starting orbital distance"
+                  />
+                </Control>
+
+                {stage === 1 && (
+                  <div>
+                    <p className="mb-2 text-[10px] font-bold uppercase tracking-[.13em] text-slate-500">
+                      When distance changes
+                    </p>
+                    <ChoiceRow
+                      options={[
+                        { value: 'circular', label: 'Keep orbit steady' },
+                        { value: 'preserve', label: 'Keep same speed' },
+                      ]}
+                      value={setupMode}
+                      onChange={(value) => setSetupMode(value as SetupMode)}
+                    />
+                  </div>
+                )}
+
+                {stage >= 2 && (
+                  <div className="rounded-xl border border-violet-300/10 bg-violet-300/6 p-3 text-xs leading-5 text-slate-300">
+                    <strong className="text-violet-200">
+                      Every body is active.
+                    </strong>{' '}
+                    Changing {preset.name} can disturb the Sun and all eight
+                    planets.
+                  </div>
+                )}
+
+                {stage === 3 && (
+                  <>
+                    <Control
+                      icon={<CircleDot />}
+                      label="Density"
+                      value={`${format(density)} g/cm³`}
+                      hint="Radius is calculated from mass and density"
+                    >
+                      <Slider
+                        min={0.3}
+                        max={15}
+                        step={0.1}
+                        value={[density]}
+                        onValueChange={(value) => setDensity(firstValue(value))}
+                        className="lab-slider amber-slider"
+                        aria-label="Planet density"
+                      />
+                    </Control>
+                    <Control
+                      icon={<Zap />}
+                      label="Sideways speed"
+                      value={`${format(velocityScale)}× circular`}
+                      hint="Too slow may fall; too fast may escape"
+                    >
+                      <Slider
+                        min={0.2}
+                        max={1.8}
+                        step={0.01}
+                        value={[velocityScale]}
+                        onValueChange={(value) =>
+                          setVelocityScale(firstValue(value))
+                        }
+                        className="lab-slider rose-slider"
+                        aria-label="Starting velocity"
+                      />
+                    </Control>
+                    <div>
+                      <p className="mb-2 text-[10px] font-bold uppercase tracking-[.13em] text-slate-500">
+                        If worlds touch
+                      </p>
+                      <ChoiceRow
+                        options={[
+                          { value: 'merge', label: 'Merge' },
+                          { value: 'bounce', label: 'Toy bounce' },
+                          { value: 'none', label: 'Pass through' },
+                        ]}
+                        value={collisionMode}
+                        onChange={(value) =>
+                          setCollisionMode(value as CollisionMode)
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <Toggle
+                        label="Prediction"
+                        active={showPrediction}
+                        onClick={() => setShowPrediction(!showPrediction)}
+                      />
+                      <Toggle
+                        label="Speed arrows"
+                        active={showVelocity}
+                        onClick={() => setShowVelocity(!showVelocity)}
+                      />
+                      <Toggle
+                        label="Balance point"
+                        active={showCenter}
+                        onClick={() => setShowCenter(!showCenter)}
+                      />
+                    </div>
+                  </>
+                )}
+
+                <Button
+                  className="h-11 w-full rounded-xl bg-[linear-gradient(135deg,#8068ed,#6655d8)] font-bold text-white shadow-[0_8px_25px_rgba(105,81,218,.28)] hover:brightness-110"
+                  onClick={launch}
+                >
+                  <Rocket /> Apply & launch
+                </Button>
+                <SaveExperimentButton
+                  disabled={!lastLaunch || simulatedYears <= 0}
+                  saveKey={lastLaunch?.id}
+                  className="h-11 w-full rounded-xl border-white/10 bg-white/5 text-slate-200"
+                  experiment={{
+                    lab: 'space',
+                    title: `${lastLaunch?.planetName ?? preset.name} orbit experiment`,
+                    question: `How do these starting conditions change ${lastLaunch?.planetName ?? preset.name}'s motion?`,
+                    prediction: lastLaunch?.prediction ?? '',
+                    result: `${metrics.orbitLabel}. ${eventMessage}`,
+                    details: {
+                      'Planet mass': lastLaunch?.mass ?? massReadout,
+                      'Orbital distance':
+                        lastLaunch?.distance ??
+                        `${format(distanceScale)}× real`,
+                      'Starting speed':
+                        lastLaunch?.speed ??
+                        `${format(velocityScale)}× circular speed`,
+                      'Model time': `${format(simulatedYears)} years`,
+                    },
+                  }}
+                />
               </CardContent>
             </Card>
-            <Card className="insight-card border-0 py-0 ring-1 ring-amber-300/20"><CardContent className="flex gap-3 p-4"><div className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-300 text-amber-950 shadow-[0_0_22px_rgba(252,211,77,.22)]"><Lightbulb className="size-4" /></div><div><p className="text-[10px] font-extrabold uppercase tracking-[.15em] text-amber-300">What changed?</p><p className="mt-1 text-sm leading-5 text-slate-200">{insight}</p></div></CardContent></Card>
           </aside>
         </section>
 
-        <section className="mt-4 grid gap-4 md:grid-cols-3">
-          <FactCard icon={<Rocket />} eyebrow="Motion" title={`${planet.name}'s year`} text={`At this orbit, one trip around the Sun takes ${formatNumber(changedYear)} Earth years.`} />
-          <FactCard icon={<Gauge />} eyebrow="Gravity" title="Try a space jump" text={`A 0.5 m Earth jump would reach about ${formatNumber(jumpHeight)} m here in this model.`} />
-          <FactCard icon={<Info />} eyebrow="Good to know" title="Models simplify reality" text="Planet sizes and orbit distances are scaled so everything fits on your screen." />
+        <section className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            icon={<Orbit />}
+            eyebrow="Orbit now"
+            value={metrics.orbitLabel}
+            detail={metrics.orbitDetail}
+          />
+          <MetricCard
+            icon={<Activity />}
+            eyebrow="Year estimate"
+            value={metrics.period ? `${format(metrics.period)} years` : '—'}
+            detail={`${format(simulatedYears * DAYS_PER_YEAR)} model days elapsed`}
+          />
+          <MetricCard
+            icon={<Gauge />}
+            eyebrow="On the planet"
+            value={
+              selectedBody
+                ? `${format(surfaceGravityMS2(selectedBody))} m/s²`
+                : '—'
+            }
+            detail="Surface gravity uses real radius, not screen size"
+          />
+          <MetricCard
+            icon={<Target />}
+            eyebrow="Model check"
+            value={`${format(metrics.energyDrift * 100, 3)}% drift`}
+            detail={
+              metrics.energyDrift < 0.001
+                ? 'Energy is staying consistent'
+                : 'Try a slower simulation speed'
+            }
+          />
         </section>
+
+        <Card className="mt-4 border-0 bg-[linear-gradient(135deg,rgba(84,57,16,.32),#111735_52%)] py-0 ring-1 ring-amber-300/15">
+          <CardContent className="flex gap-3 p-4">
+            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-300 text-amber-950">
+              <Lightbulb className="size-5" />
+            </div>
+            <div>
+              <p className="text-[10px] font-extrabold uppercase tracking-[.15em] text-amber-300">
+                Scientist note
+              </p>
+              <p className="mt-1 text-sm leading-6 text-slate-200">
+                {stageNote(stage, setupMode, extremeMass)}{' '}
+                <span className="text-slate-400">
+                  Distances and planet sizes are redrawn to fit the screen; the
+                  calculations use real astronomical units.
+                </span>
+              </p>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </main>
   );
 }
 
-function Metric({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return <div className="rounded-xl border border-white/7 bg-[#0b102a] p-2.5 text-center"><p className="text-[9px] font-bold uppercase tracking-[.12em] text-slate-500">{label}</p><p className="mt-1 truncate font-mono text-[11px] font-bold text-white">{value}</p><p className="mt-0.5 text-[9px] text-slate-600">{sub}</p></div>;
+function Control({
+  icon,
+  label,
+  value,
+  hint,
+  action,
+  children,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  hint: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="grid size-7 place-items-center rounded-lg bg-violet-400/12 text-violet-300 [&_svg]:size-3.5">
+            {icon}
+          </span>
+          <div>
+            <p className="text-sm font-bold text-slate-100">{label}</p>
+            <p className="text-[9px] text-slate-500">{hint}</p>
+          </div>
+        </div>
+        <output className="rounded-lg bg-white/7 px-2 py-1 font-mono text-[11px] font-bold text-violet-100">
+          {value}
+        </output>
+      </div>
+      {action && <div className="mb-3 flex justify-end">{action}</div>}
+      {!action && <div className="mb-3" />}
+      {children}
+    </div>
+  );
 }
 
-function FactCard({ icon, eyebrow, title, text }: { icon: React.ReactNode; eyebrow: string; title: string; text: string }) {
-  return <Card className="border-0 bg-[#101630] py-0 ring-1 ring-white/8"><CardContent className="flex items-start gap-3 p-4"><div className="grid size-9 shrink-0 place-items-center rounded-xl bg-violet-400/10 text-violet-300 [&_svg]:size-4">{icon}</div><div><p className="text-[9px] font-extrabold uppercase tracking-[.14em] text-slate-500">{eyebrow}</p><h3 className="mt-0.5 text-sm font-bold text-white">{title}</h3><p className="mt-1 text-xs leading-5 text-slate-400">{text}</p></div></CardContent></Card>;
+function ChoiceRow({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex rounded-xl bg-[#0a102b] p-1">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          onClick={() => onChange(option.value)}
+          className={`min-h-9 flex-1 rounded-lg px-2 text-[10px] font-bold transition ${value === option.value ? 'bg-violet-500/22 text-violet-100 ring-1 ring-violet-400/30' : 'text-slate-500 hover:text-slate-200'}`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Toggle({
+  label,
+  active,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={`min-h-12 rounded-xl border px-2 text-[9px] font-bold leading-3 transition ${active ? 'border-cyan-300/30 bg-cyan-300/10 text-cyan-100' : 'border-white/7 bg-white/3 text-slate-500'}`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function MetricCard({
+  icon,
+  eyebrow,
+  value,
+  detail,
+}: {
+  icon: React.ReactNode;
+  eyebrow: string;
+  value: string;
+  detail: string;
+}) {
+  return (
+    <Card className="border-0 bg-[#101630] py-0 ring-1 ring-white/8">
+      <CardContent className="flex items-start gap-3 p-4">
+        <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-violet-400/10 text-violet-300 [&_svg]:size-4">
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <p className="text-[9px] font-extrabold uppercase tracking-[.14em] text-slate-500">
+            {eyebrow}
+          </p>
+          <p className="mt-0.5 truncate text-sm font-bold text-white">
+            {value}
+          </p>
+          <p className="mt-1 text-[11px] leading-4 text-slate-400">{detail}</p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function getMetrics(bodies: Body[], selectedId: string, baseline: number) {
+  const body = bodies.find((candidate) => candidate.id === selectedId);
+  const sun = bodies.find((candidate) => candidate.id === 'sun');
+  if (!body || !sun)
+    return {
+      distance: 0,
+      period: 0,
+      orbitLabel: 'Collision',
+      orbitDetail: 'The selected body changed identity',
+      energyDrift: 0,
+    };
+  const distance = distanceBetween(body.position, sun.position);
+  const relativeVelocity = {
+    x: body.velocity.x - sun.velocity.x,
+    y: body.velocity.y - sun.velocity.y,
+  };
+  const speedSquared = relativeVelocity.x ** 2 + relativeVelocity.y ** 2;
+  const mu = 4 * Math.PI * Math.PI * (sun.mass + body.mass);
+  const specificEnergy = speedSquared / 2 - mu / distance;
+  const angularMomentum =
+    (body.position.x - sun.position.x) * relativeVelocity.y -
+    (body.position.y - sun.position.y) * relativeVelocity.x;
+  const eccentricity = Math.sqrt(
+    Math.max(0, 1 + (2 * specificEnergy * angularMomentum ** 2) / mu ** 2),
+  );
+  const escaped = specificEnergy >= 0;
+  const period = escaped
+    ? 0
+    : 2 * Math.PI * Math.sqrt(Math.pow(-mu / (2 * specificEnergy), 3) / mu);
+  const energyDrift = Math.abs(
+    (systemEnergy(bodies) - baseline) / Math.max(Math.abs(baseline), 1e-14),
+  );
+  return {
+    distance,
+    period,
+    orbitLabel: escaped
+      ? 'Escaping'
+      : eccentricity < 0.08
+        ? 'Nearly circular'
+        : eccentricity < 0.65
+          ? 'Stretched ellipse'
+          : 'Very stretched orbit',
+    orbitDetail: escaped
+      ? 'Moving too fast for the Sun to hold'
+      : `Shape score e = ${format(eccentricity, 2)}`,
+    energyDrift,
+  };
+}
+
+function orbitLaunchMessage(
+  mode: SetupMode,
+  distanceScale: number,
+  velocityScale: number,
+) {
+  if (velocityScale > 1.42)
+    return 'Prediction: this world may escape. Run it and watch the dashed path.';
+  if (velocityScale < 0.72)
+    return 'Prediction: this world may fall inward. Its sideways speed may be too low.';
+  if (mode === 'circular')
+    return `The model gave the planet the circular-orbit speed for ${format(distanceScale)}× its real distance.`;
+  return 'The planet moved, but kept its old speed. Watch for a stretched orbit.';
+}
+
+function stageNote(stage: Stage, mode: SetupMode, extremeMass: boolean) {
+  if (extremeMass)
+    return 'In the ordinary range, planet mass barely changes its own orbit. Near one solar mass, the two bodies behave more like a binary-star system and orbit their shared balance point.';
+  if (stage === 1)
+    return mode === 'circular'
+      ? 'A steady orbit balances inward gravity with sideways motion.'
+      : 'Keeping the same speed after moving a planet usually creates an ellipse—or an escape.';
+  if (stage === 2)
+    return 'This is an n-body model: the Sun and every planet pull on one another at every physics step.';
+  return 'Predicted paths clone the current system and run the same gravity equations into the future. Collisions conserve momentum when worlds merge.';
+}
+
+function format(value: number, digits = 2) {
+  if (!Number.isFinite(value)) return '—';
+  if (Math.abs(value) >= 100) return value.toFixed(0);
+  if (Math.abs(value) >= 10) return value.toFixed(1);
+  return value
+    .toFixed(digits)
+    .replace(/\.0+$/, '')
+    .replace(/(\.\d*[1-9])0+$/, '$1');
 }

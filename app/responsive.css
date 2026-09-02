@@ -1,0 +1,268 @@
+/*
+ * Wonderlab responsive layer
+ *
+ * Width controls the overall layout. Orientation rules are reserved for the
+ * interactive lab workspaces, where extra landscape width is genuinely useful.
+ * No JavaScript layout switching means an experiment survives device rotation.
+ */
+
+:root {
+  --wonderlab-touch-target: 44px;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-width: 320px;
+  overflow-x: hidden;
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+}
+
+main {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+header.sticky {
+  top: 0;
+  padding-top: env(safe-area-inset-top);
+}
+
+.subject-nav {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.subject-nav::-webkit-scrollbar,
+.mission-cards::-webkit-scrollbar,
+.periodic-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.subject-nav a,
+.planet-chip,
+.mission-tab,
+.condition-chip,
+.ecosystem-events button,
+.table-toggle {
+  touch-action: manipulation;
+}
+
+.periodic-scroll,
+.mission-cards,
+.subject-nav {
+  scroll-behavior: smooth;
+}
+
+.simulation-card,
+.solar-card,
+.ecosystem-stage,
+.reaction-stage {
+  contain: layout paint;
+}
+
+/* Tablet portrait: keep the experiment visible first, then place controls below. */
+@media (min-width: 641px) and (max-width: 1024px) and (orientation: portrait) {
+  .solar-workspace,
+  .chemistry-workbench,
+  .ecosystem-workbench,
+  .ecosystem-expanded-grid,
+  .notebook-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .simulation-card {
+    min-height: clamp(560px, 68dvh, 720px);
+  }
+
+  .ecosystem-side,
+  .ecosystem-control-column,
+  .notebook-sidebar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ecosystem-stage,
+  .ecosystem-stage-card.expanded .ecosystem-stage {
+    min-height: 520px;
+  }
+
+  .notebook-entry-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* iPad-size landscape: use the width for a true simulation + controls workspace. */
+@media (min-width: 900px) and (max-width: 1279px) and (orientation: landscape) {
+  .solar-workspace {
+    grid-template-columns: minmax(0, 1.55fr) minmax(315px, 0.85fr) !important;
+  }
+
+  .chemistry-workbench {
+    grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.8fr);
+  }
+
+  .ecosystem-workbench {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+
+  .ecosystem-expanded-grid {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .ecosystem-control-column {
+    grid-template-columns: 1fr;
+  }
+
+  .simulation-card {
+    min-height: clamp(500px, calc(100dvh - 215px), 660px);
+  }
+
+  .ecosystem-stage,
+  .ecosystem-stage-card.expanded .ecosystem-stage {
+    min-height: clamp(440px, calc(100dvh - 250px), 560px);
+  }
+
+  .notebook-layout {
+    grid-template-columns: 250px minmax(0, 1fr);
+  }
+
+  .notebook-sidebar {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Short landscape browsers need less vertical chrome around the working surface. */
+@media (orientation: landscape) and (max-height: 760px) {
+  header.sticky > div {
+    height: 56px;
+  }
+
+  .chemistry-hero-compact,
+  .ecosystem-hero {
+    min-height: 0;
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+
+  .mission-switcher,
+  .lab-mode-switcher,
+  .ecosystem-mode-switcher {
+    margin-bottom: 10px;
+  }
+
+  .simulation-card {
+    min-height: max(460px, calc(100dvh - 185px));
+  }
+
+  .ecosystem-stage-card.expanded .ecosystem-stage {
+    min-height: max(420px, calc(100dvh - 235px));
+  }
+}
+
+/* Phones use a two-row header and full-width, comfortably tappable controls. */
+@media (max-width: 640px) {
+  header.sticky > div {
+    height: auto;
+    min-height: 64px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  header.sticky > div > .subject-nav {
+    order: 3;
+    width: 100%;
+    flex-basis: 100%;
+    justify-content: space-around;
+  }
+
+  .subject-nav a {
+    min-width: var(--wonderlab-touch-target);
+    min-height: var(--wonderlab-touch-target);
+    justify-content: center;
+  }
+
+  .simulation-card {
+    min-height: clamp(480px, 68dvh, 570px);
+  }
+
+  .periodic-scroll {
+    margin-inline: -1px;
+    scroll-snap-type: x proximity;
+  }
+
+  .notebook-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .notebook-summary > div {
+    min-height: 72px;
+    padding: 10px;
+  }
+
+  .notebook-section-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .notebook-section-heading > a,
+  .notebook-device-badge {
+    min-height: var(--wonderlab-touch-target);
+  }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  header.sticky > div > [data-slot='badge'] {
+    display: none;
+  }
+}
+
+/* Coarse pointers include iPads with trackpad-free touch interaction. */
+@media (pointer: coarse) {
+  [data-slot='button'],
+  .mission-tab,
+  .planet-chip,
+  .subject-nav a,
+  .table-toggle,
+  .condition-chip,
+  .ecosystem-events button,
+  .ecosystem-prediction button,
+  .season-options button,
+  .notebook-entry-actions button,
+  .notebook-entry-actions a {
+    min-height: var(--wonderlab-touch-target);
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* Hover-only motion should not fire after a finger tap. */
+@media (hover: none) {
+  .element-cell:hover,
+  .starter-element:hover,
+  .mission-card:hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .periodic-scroll,
+  .mission-cards,
+  .subject-nav {
+    scroll-behavior: auto;
+  }
+}
