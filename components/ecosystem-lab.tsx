@@ -31,10 +31,10 @@ import {
   TrendingUp,
   Wheat,
 } from 'lucide-react';
-import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { StaticLink } from '@/components/static-link';
 import { Card, CardContent } from '@/components/ui/card';
 import { SaveExperimentButton } from '@/components/save-experiment-button';
 import { Slider } from '@/components/ui/slider';
@@ -157,7 +157,7 @@ function EcosystemHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/8 bg-[#090d26]/90 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-3">
+        <StaticLink href="/" className="flex items-center gap-3">
           <span className="grid size-10 place-items-center rounded-2xl bg-[linear-gradient(145deg,#34d399,#0f766e)] shadow-[0_0_30px_rgba(52,211,153,.25)]">
             <Trees className="size-5 text-white" />
           </span>
@@ -169,20 +169,20 @@ function EcosystemHeader() {
               Science playground
             </small>
           </span>
-        </Link>
+        </StaticLink>
         <nav className="subject-nav" aria-label="Science labs">
-          <Link href="/">
+          <StaticLink href="/">
             <Orbit /> Space
-          </Link>
-          <Link href="/chemistry">
+          </StaticLink>
+          <StaticLink href="/chemistry">
             <FlaskConical /> Chemistry
-          </Link>
-          <Link href="/ecosystem" className="active">
+          </StaticLink>
+          <StaticLink href="/ecosystem" className="active">
             <Trees /> Ecosystems
-          </Link>
-          <Link href="/notebook">
+          </StaticLink>
+          <StaticLink href="/notebook">
             <BookOpen /> Notebook
-          </Link>
+          </StaticLink>
         </nav>
         <Badge className="hidden border-emerald-300/20 bg-emerald-300/10 text-emerald-200 sm:flex">
           Ages 8–13

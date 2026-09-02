@@ -13,9 +13,9 @@ import {
   Trees,
   Upload,
 } from 'lucide-react';
-import Link from 'next/link';
 
 import { useScienceNotebook } from '@/components/science-notebook-provider';
+import { StaticLink } from '@/components/static-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -292,7 +292,7 @@ export function ScienceNotebook() {
                 <p className="notebook-eyebrow">Experiment collection</p>
                 <h2 id="discoveries-heading">Saved discoveries</h2>
               </div>
-              <Link href={LABS.space.href}>Explore a lab</Link>
+              <StaticLink href={LABS.space.href}>Explore a lab</StaticLink>
             </div>
 
             {entries.length ? (
@@ -326,9 +326,9 @@ export function ScienceNotebook() {
                   </p>
                   <div>
                     {(Object.keys(LABS) as NotebookLab[]).map((lab) => (
-                      <Link key={lab} href={LABS[lab].href}>
+                      <StaticLink key={lab} href={LABS[lab].href}>
                         {LABS[lab].icon} Visit {LABS[lab].name}
-                      </Link>
+                      </StaticLink>
                     ))}
                   </div>
                 </CardContent>
@@ -414,7 +414,7 @@ function ExperimentCard({
           <small>Your thought saves when you leave this box.</small>
         </label>
         <div className="notebook-entry-actions">
-          <Link href={lab.href}>Try another</Link>
+          <StaticLink href={lab.href}>Try another</StaticLink>
           {confirmDelete ? (
             <span>
               <button onClick={onKeep}>Keep</button>
@@ -435,7 +435,7 @@ function NotebookHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/8 bg-[#090d26]/90 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1500px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-3">
+        <StaticLink href="/" className="flex items-center gap-3">
           <span className="grid size-10 place-items-center rounded-2xl bg-[linear-gradient(145deg,#f59e0b,#db2777)] shadow-[0_0_30px_rgba(245,158,11,.25)]">
             <Atom className="size-5 text-white" />
           </span>
@@ -447,20 +447,20 @@ function NotebookHeader() {
               Science playground
             </small>
           </span>
-        </Link>
+        </StaticLink>
         <nav className="subject-nav" aria-label="Science labs">
-          <Link href="/">
+          <StaticLink href="/">
             <Orbit /> Space
-          </Link>
-          <Link href="/chemistry">
+          </StaticLink>
+          <StaticLink href="/chemistry">
             <FlaskConical /> Chemistry
-          </Link>
-          <Link href="/ecosystem">
+          </StaticLink>
+          <StaticLink href="/ecosystem">
             <Trees /> Ecosystems
-          </Link>
-          <Link href="/notebook" className="active">
+          </StaticLink>
+          <StaticLink href="/notebook" className="active">
             <BookOpen /> Notebook
-          </Link>
+          </StaticLink>
         </nav>
         <Badge className="hidden border-amber-300/20 bg-amber-300/10 text-amber-200 sm:flex">
           No account needed

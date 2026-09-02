@@ -22,10 +22,10 @@ import {
   Trees,
   Zap,
 } from 'lucide-react';
-import Link from 'next/link';
 
 import { OrbitCanvas } from '@/components/orbit-canvas';
 import { SaveExperimentButton } from '@/components/save-experiment-button';
+import { StaticLink } from '@/components/static-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -333,18 +333,18 @@ export function SolarLab() {
             </div>
           </div>
           <nav className="subject-nav" aria-label="Science labs">
-            <Link href="/" className="active">
+            <StaticLink href="/" className="active">
               <Orbit /> Space
-            </Link>
-            <Link href="/chemistry">
+            </StaticLink>
+            <StaticLink href="/chemistry">
               <FlaskConical /> Chemistry
-            </Link>
-            <Link href="/ecosystem">
+            </StaticLink>
+            <StaticLink href="/ecosystem">
               <Trees /> Ecosystems
-            </Link>
-            <Link href="/notebook">
+            </StaticLink>
+            <StaticLink href="/notebook">
               <BookOpen /> Notebook
-            </Link>
+            </StaticLink>
           </nav>
           <Badge className="hidden border-emerald-300/20 bg-emerald-300/10 text-emerald-200 sm:flex">
             <span className="size-1.5 rounded-full bg-emerald-300" /> Real
