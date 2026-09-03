@@ -16,6 +16,19 @@ export type Mirror = {
   length: number;
 };
 
+export type LightObstacle = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type GuidedTrace = {
+  segments: { from: Point; to: Point }[];
+  success: boolean;
+  stopReason: 'target' | 'wall' | 'missed-next-mirror' | 'missed-target';
+};
+
 const EPSILON = 1e-7;
 
 export const REFRACTIVE_INDEX: Record<
@@ -102,6 +115,120 @@ export function intersectRaySegment(
     distance,
     along: Math.min(1, Math.max(0, along)),
   };
+}
+
+export function intersectRayCircle(
+  origin: Point,
+  direction: Point,
+  center: Point,
+  radius: number,
+) {
+  const ray = normalize(direction);
+  const offset = subtract(origin, center);
+  const b = 2 * dot(offset, ray);
+  const c = dot(offset, offset) - radius * radius;
+  const discriminant = b * b - 4 * c;
+  if (discriminant < 0) return null;
+  const root = Math.sqrt(discriminant);
+  const distances = [(-b - root) / 2, (-b + root) / 2].filter(
+    (distance) => distance > EPSILON,
+  );
+  if (!distances.length) return null;
+  const distance = Math.min(...distances);
+  return { point: add(origin, scale(ray, distance)), distance };
+}
+
+export function intersectRayObstacle(
+  origin: Point,
+  direction: Point,
+  obstacle: LightObstacle,
+) {
+  const topLeft = { x: obstacle.x, y: obstacle.y };
+  const topRight = { x: obstacle.x + obstacle.width, y: obstacle.y };
+  const bottomRight = {
+    x: obstacle.x + obstacle.width,
+    y: obstacle.y + obstacle.height,
+  };
+  const bottomLeft = { x: obstacle.x, y: obstacle.y + obstacle.height };
+  const hits = [
+    intersectRaySegment(origin, direction, topLeft, topRight),
+    intersectRaySegment(origin, direction, topRight, bottomRight),
+    intersectRaySegment(origin, direction, bottomRight, bottomLeft),
+    intersectRaySegment(origin, direction, bottomLeft, topLeft),
+  ].filter((hit): hit is NonNullable<typeof hit> => hit !== null);
+  return hits.sort((a, b) => a.distance - b.distance)[0] ?? null;
+}
+
+export function traceReflections({
+  source,
+  mirrors,
+  target,
+  targetRadius = 27,
+  obstacles = [],
+  maxDistance = 620,
+}: {
+  source: Point;
+  mirrors: Mirror[];
+  target: Point;
+  targetRadius?: number;
+  obstacles?: LightObstacle[];
+  maxDistance?: number;
+}): GuidedTrace {
+  if (!mirrors.length) {
+    return { segments: [], success: false, stopReason: 'missed-target' };
+  }
+
+  const segments = [{ from: source, to: mirrors[0].center }];
+  let origin = mirrors[0].center;
+  let direction = reflect(
+    directionBetween(source, origin),
+    mirrorNormal(mirrors[0]),
+  );
+
+  for (let index = 1; index < mirrors.length; index += 1) {
+    const [start, end] = mirrorEndpoints(mirrors[index]);
+    const mirrorHit = intersectRaySegment(origin, direction, start, end);
+    const wallHit = obstacles
+      .map((obstacle) => intersectRayObstacle(origin, direction, obstacle))
+      .filter((hit): hit is NonNullable<typeof hit> => hit !== null)
+      .sort((a, b) => a.distance - b.distance)[0];
+
+    if (wallHit && (!mirrorHit || wallHit.distance < mirrorHit.distance)) {
+      segments.push({ from: origin, to: wallHit.point });
+      return { segments, success: false, stopReason: 'wall' };
+    }
+    if (!mirrorHit) {
+      segments.push({
+        from: origin,
+        to: add(origin, scale(direction, maxDistance)),
+      });
+      return { segments, success: false, stopReason: 'missed-next-mirror' };
+    }
+
+    segments.push({ from: origin, to: mirrorHit.point });
+    origin = mirrorHit.point;
+    direction = reflect(direction, mirrorNormal(mirrors[index]));
+  }
+
+  const targetHit = intersectRayCircle(origin, direction, target, targetRadius);
+  const wallHit = obstacles
+    .map((obstacle) => intersectRayObstacle(origin, direction, obstacle))
+    .filter((hit): hit is NonNullable<typeof hit> => hit !== null)
+    .sort((a, b) => a.distance - b.distance)[0];
+
+  if (wallHit && (!targetHit || wallHit.distance < targetHit.distance)) {
+    segments.push({ from: origin, to: wallHit.point });
+    return { segments, success: false, stopReason: 'wall' };
+  }
+  if (targetHit) {
+    segments.push({ from: origin, to: target });
+    return { segments, success: true, stopReason: 'target' };
+  }
+  segments.push({
+    from: origin,
+    to: add(origin, scale(direction, maxDistance)),
+  });
+  return { segments, success: false, stopReason: 'missed-target' };
 }
 
 export function refract(

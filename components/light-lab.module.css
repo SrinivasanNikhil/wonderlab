@@ -171,8 +171,9 @@
   background: #101632;
   color: #e2e8f0;
   text-align: left;
+  min-width: 0;
 }
-.modeSwitcher button > span {
+.modeSwitcher button > span:first-child {
   display: grid;
   width: 42px;
   height: 42px;
@@ -185,6 +186,7 @@
 .modeSwitcher button div {
   display: grid;
   gap: 3px;
+  min-width: 0;
 }
 .modeSwitcher button strong {
   font-size: 15px;
@@ -201,7 +203,7 @@
   );
   box-shadow: 0 0 25px rgba(34, 211, 238, 0.08);
 }
-.modeSwitcher .active > span {
+.modeSwitcher .active > span:first-child {
   background: #0891b2;
   color: white;
 }
@@ -213,9 +215,17 @@
     rgba(30, 41, 78, 0.75)
   );
 }
-.modeSwitcher .activeExpanded > span {
+.modeSwitcher .activeExpanded > span:first-child {
   background: #a855f7;
   color: white;
+}
+.modeSwitcher button > [data-slot='badge'] {
+  width: auto;
+  height: auto;
+  min-width: max-content;
+  overflow: visible;
+  border-radius: 999px;
+  white-space: nowrap;
 }
 .missionRail {
   display: flex;
@@ -362,6 +372,19 @@
 .source path {
   color: #172554;
   stroke: #172554;
+}
+.sourceAim {
+  stroke: #fde68a;
+  stroke-width: 3;
+  stroke-dasharray: 7 6;
+  filter: drop-shadow(0 0 5px rgba(253, 224, 71, 0.65));
+}
+.aimArrow {
+  fill: #fde68a;
+}
+.pathHint {
+  fill: #fde68a !important;
+  font-size: 11px !important;
 }
 .target circle {
   fill: #172033;
@@ -762,6 +785,23 @@
   cursor: grab;
   outline: none;
 }
+.dragTarget {
+  fill: rgba(192, 132, 252, 0.04);
+  stroke: rgba(192, 132, 252, 0.65);
+  stroke-width: 2;
+  stroke-dasharray: 7 8;
+}
+.dragCallout rect {
+  fill: #7e22ce;
+  stroke: #d8b4fe;
+  stroke-width: 1.5;
+}
+.dragCallout text {
+  fill: white;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
 .draggable:active {
   cursor: grabbing;
 }
@@ -770,6 +810,43 @@
 .draggable:focus .lens,
 .draggable:focus .sample {
   filter: drop-shadow(0 0 12px #c084fc);
+}
+.mirrorControl {
+  display: grid;
+  gap: 9px;
+}
+.mirrorControl label {
+  display: grid;
+  gap: 5px;
+}
+.mirrorControl label small {
+  color: #8e99b7;
+  font-size: 11px;
+}
+.moveHint {
+  margin: -2px 0 0;
+  color: #8e99b7;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.movePad {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+.movePad button {
+  min-height: 38px;
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  border-radius: 11px;
+  background: rgba(126, 34, 206, 0.15);
+  color: #e9d5ff;
+  font-size: 18px;
+  font-weight: 900;
+}
+.movePad button:hover,
+.movePad button:focus-visible {
+  border-color: #c084fc;
+  background: rgba(126, 34, 206, 0.3);
 }
 .lens {
   fill: rgba(103, 232, 249, 0.13);

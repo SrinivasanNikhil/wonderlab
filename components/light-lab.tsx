@@ -36,7 +36,9 @@ import {
   mirrorNormal,
   prismSpread,
   reflect,
+  traceReflections,
   type LightColor,
+  type LightObstacle,
   type Mirror,
   type Point,
 } from '@/lib/light';
@@ -155,12 +157,19 @@ const MATERIALS: { id: MaterialId; label: string }[] = [
   { id: 'cardboard', label: 'Cardboard' },
 ];
 
+function startingMirrorAngles(mission: MissionId): [number, number] {
+  if (mission === 'target') return [150, 44];
+  if (mission === 'obstacle') return [140, 14];
+  if (mission === 'periscope') return [145, 170];
+  return [150, 44];
+}
+
 export function LightLab() {
   const [mode, setMode] = useState<Mode>('starter');
   const [missionIndex, setMissionIndex] = useState(0);
   const [prediction, setPrediction] = useState<number | null>(null);
   const [hasRun, setHasRun] = useState(false);
-  const [mirrorAngles, setMirrorAngles] = useState<[number, number]>([132, 44]);
+  const [mirrorAngles, setMirrorAngles] = useState<[number, number]>([150, 44]);
   const [shadowPosition, setShadowPosition] = useState(55);
   const [material, setMaterial] = useState<MaterialId>('clear-glass');
   const [starterColor, setStarterColor] = useState<LightColor>('white');
@@ -172,7 +181,7 @@ export function LightLab() {
     setMissionIndex(nextIndex);
     setPrediction(null);
     setHasRun(false);
-    setMirrorAngles([132, 44]);
+    setMirrorAngles(startingMirrorAngles(MISSIONS[nextIndex].id));
     setShadowPosition(55);
     setMaterial('clear-glass');
     setStarterColor('white');
@@ -294,7 +303,6 @@ export function LightLab() {
                     mirrorAngles={mirrorAngles}
                     setMirrorAngles={(angles) => {
                       setMirrorAngles(angles);
-                      setHasRun(false);
                     }}
                     shadowPosition={shadowPosition}
                     setShadowPosition={(value) => {
@@ -504,25 +512,40 @@ function StarterControls({
     const count = mission === 'target' ? 1 : 2;
     return (
       <div className={styles.controlStrip}>
-        {Array.from({ length: count }, (_, index) => (
-          <label key={index}>
-            <span>
-              Mirror {index + 1} angle <strong>{mirrorAngles[index]}°</strong>
-            </span>
-            <input
-              type="range"
-              min="0"
-              max="179"
-              value={mirrorAngles[index]}
-              aria-label={`Mirror ${index + 1} angle`}
-              onChange={(event) => {
-                const next: [number, number] = [...mirrorAngles];
-                next[index] = Number(event.target.value);
-                setMirrorAngles(next);
-              }}
-            />
-          </label>
-        ))}
+        {Array.from({ length: count }, (_, index) => {
+          const changeAngle = (nextAngle: number) => {
+            const next: [number, number] = [...mirrorAngles];
+            next[index] = (nextAngle + 180) % 180;
+            setMirrorAngles(next);
+          };
+          return (
+            <div className={styles.mirrorControl} key={index}>
+              <label>
+                <span>
+                  Turn Mirror {index + 1}{' '}
+                  <strong>{mirrorAngles[index]}°</strong>
+                </span>
+                <small>Watch where the reflected beam points.</small>
+                <input
+                  type="range"
+                  min="0"
+                  max="179"
+                  value={mirrorAngles[index]}
+                  aria-label={`Turn Mirror ${index + 1}`}
+                  onChange={(event) => changeAngle(Number(event.target.value))}
+                />
+              </label>
+              <div className={styles.nudgeButtons}>
+                <button onClick={() => changeAngle(mirrorAngles[index] - 5)}>
+                  ↶ Turn left
+                </button>
+                <button onClick={() => changeAngle(mirrorAngles[index] + 5)}>
+                  Turn right ↷
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -650,37 +673,13 @@ function MirrorStage({
   showLabels: boolean;
   success: boolean;
 }) {
-  const two = mission !== 'target';
-  const source =
-    mission === 'periscope' ? { x: 100, y: 100 } : { x: 70, y: 320 };
-  const centers: [Point, Point] =
-    mission === 'periscope'
-      ? [
-          { x: 290, y: 105 },
-          { x: 500, y: 300 },
-        ]
-      : [
-          { x: 315, y: 245 },
-          { x: 520, y: 115 },
-        ];
-  const target =
-    mission === 'periscope'
-      ? { x: 690, y: 300 }
-      : mission === 'target'
-        ? { x: 680, y: 82 }
-        : { x: 690, y: 260 };
-  const mirrors: Mirror[] = centers.map((center, index) => ({
-    id: `m${index}`,
-    center,
-    angleDeg: angles[index],
-    length: 116,
-  }));
-  const firstDirection = directionBetween(source, centers[0]);
-  const firstReflected = reflect(firstDirection, mirrorNormal(mirrors[0]));
-  const far1 = {
-    x: centers[0].x + firstReflected.x * 520,
-    y: centers[0].y + firstReflected.y * 520,
-  };
+  const scene = getGuidedScene(mission, angles);
+  const trace = traceReflections(scene);
+  const firstDirection = directionBetween(
+    scene.source,
+    scene.mirrors[0].center,
+  );
+  const targetIsHit = beamOn && trace.success && success;
   return (
     <div className={styles.stage}>
       <svg
@@ -701,28 +700,56 @@ function MirrorStage({
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
+          <marker
+            id="aimArrow"
+            markerWidth="8"
+            markerHeight="8"
+            refX="7"
+            refY="4"
+            orient="auto"
+          >
+            <path d="M 0 0 L 8 4 L 0 8 Z" className={styles.aimArrow} />
+          </marker>
         </defs>
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
-        {(mission === 'obstacle' || mission === 'periscope') && (
+        {scene.obstacles.map((wall, index) => (
           <rect
-            x="400"
-            y={mission === 'periscope' ? 90 : 165}
-            width="42"
-            height="210"
+            key={index}
+            x={wall.x}
+            y={wall.y}
+            width={wall.width}
+            height={wall.height}
             rx="12"
             className={styles.wall}
           />
-        )}
+        ))}
         <g className={styles.source}>
-          <circle cx={source.x} cy={source.y} r="24" />
-          <SunMedium x={source.x - 12} y={source.y - 12} />
+          <circle cx={scene.source.x} cy={scene.source.y} r="24" />
+          <SunMedium x={scene.source.x - 12} y={scene.source.y - 12} />
           {showLabels && (
-            <text x={source.x} y={source.y + 44}>
-              light source
+            <text x={scene.source.x} y={scene.source.y + 44}>
+              START · flashlight
             </text>
           )}
         </g>
-        {mirrors.slice(0, two ? 2 : 1).map((mirror, index) => {
+        <line
+          x1={scene.source.x + firstDirection.x * 29}
+          y1={scene.source.y + firstDirection.y * 29}
+          x2={scene.source.x + firstDirection.x * 88}
+          y2={scene.source.y + firstDirection.y * 88}
+          className={styles.sourceAim}
+          markerEnd="url(#aimArrow)"
+        />
+        {showLabels && (
+          <text
+            x={scene.source.x + firstDirection.x * 114}
+            y={scene.source.y + firstDirection.y * 114 - 9}
+            className={styles.pathHint}
+          >
+            light travels this way
+          </text>
+        )}
+        {scene.mirrors.map((mirror, index) => {
           const [a, b] = mirrorEndpoints(mirror);
           return (
             <g key={mirror.id}>
@@ -747,53 +774,66 @@ function MirrorStage({
             </g>
           );
         })}
-        <g className={success ? styles.targetHit : styles.target}>
-          <circle cx={target.x} cy={target.y} r="27" />
-          <Target x={target.x - 13} y={target.y - 13} />
+        <g className={targetIsHit ? styles.targetHit : styles.target}>
+          <circle cx={scene.target.x} cy={scene.target.y} r="27" />
+          <Target x={scene.target.x - 13} y={scene.target.y - 13} />
           {showLabels && (
-            <text x={target.x} y={target.y + 48}>
+            <text x={scene.target.x} y={scene.target.y + 48}>
               {mission === 'periscope' ? 'eye' : 'target'}
             </text>
           )}
         </g>
         {beamOn && (
           <g className={styles.beam} filter="url(#beamGlow)">
-            <line
-              x1={source.x}
-              y1={source.y}
-              x2={centers[0].x}
-              y2={centers[0].y}
-            />
-            {success ? (
-              <>
-                {two && (
-                  <line
-                    x1={centers[0].x}
-                    y1={centers[0].y}
-                    x2={centers[1].x}
-                    y2={centers[1].y}
-                  />
-                )}
-                <line
-                  x1={two ? centers[1].x : centers[0].x}
-                  y1={two ? centers[1].y : centers[0].y}
-                  x2={target.x}
-                  y2={target.y}
-                />
-              </>
-            ) : (
+            {trace.segments.map((segment, index) => (
               <line
-                x1={centers[0].x}
-                y1={centers[0].y}
-                x2={far1.x}
-                y2={far1.y}
+                key={index}
+                x1={segment.from.x}
+                y1={segment.from.y}
+                x2={segment.to.x}
+                y2={segment.to.y}
               />
-            )}
+            ))}
           </g>
         )}
       </svg>
     </div>
   );
+}
+
+function getGuidedScene(mission: MissionId, angles: [number, number]) {
+  const isPeriscope = mission === 'periscope';
+  const source = isPeriscope ? { x: 90, y: 300 } : { x: 70, y: 320 };
+  const centers: Point[] =
+    mission === 'target'
+      ? [{ x: 315, y: 245 }]
+      : isPeriscope
+        ? [
+            { x: 290, y: 300 },
+            { x: 510, y: 95 },
+          ]
+        : [
+            { x: 315, y: 245 },
+            { x: 520, y: 70 },
+          ];
+  const target = isPeriscope
+    ? { x: 690, y: 95 }
+    : mission === 'target'
+      ? { x: 680, y: 82 }
+      : { x: 690, y: 260 };
+  const obstacles: LightObstacle[] =
+    mission === 'obstacle'
+      ? [{ x: 400, y: 190, width: 42, height: 185 }]
+      : isPeriscope
+        ? [{ x: 400, y: 220, width: 42, height: 160 }]
+        : [];
+  const mirrors: Mirror[] = centers.map((center, index) => ({
+    id: `m${index}`,
+    center,
+    angleDeg: angles[index],
+    length: 116,
+  }));
+  return { source, mirrors, target, obstacles };
 }
 
 function ShadowStage({
@@ -1084,35 +1124,39 @@ function getStarterResult({
 }) {
   const expected = MISSIONS.find((item) => item.id === mission)?.answer ?? 0;
   if (mission === 'target') {
-    const success = Math.abs(mirrorAngles[0] - 105) <= 12;
+    const trace = traceReflections(getGuidedScene(mission, mirrorAngles));
+    const success = trace.success;
     return {
       success,
       title: success ? 'Target glowing!' : 'The beam misses the target',
       message: success
-        ? 'The mirror redirected the light into the target.'
-        : mirrorAngles[0] > 105
-          ? 'The beam bounced too low. Turn the mirror a little counterclockwise.'
-          : 'The beam bounced too high. Turn the mirror a little clockwise.',
+        ? 'The real ray path crosses the target. Your mirror redirected the light into it.'
+        : 'Follow the glowing beam from Mirror 1. Turn the mirror until that beam crosses the target.',
     };
   }
   if (mission === 'obstacle') {
-    const success =
-      Math.abs(mirrorAngles[0] - 151) <= 12 &&
-      Math.abs(mirrorAngles[1] - 32) <= 12;
+    const trace = traceReflections(getGuidedScene(mission, mirrorAngles));
+    const success = trace.success;
     return {
       success,
-      title: success ? 'Around the wall!' : 'The path breaks before the target',
+      title:
+        trace.stopReason === 'wall'
+          ? 'The wall stopped the light'
+          : success
+            ? 'Around the wall!'
+            : 'The path breaks before the target',
       message: success
-        ? 'Mirror 1 sent the beam to Mirror 2, which turned it toward the target.'
-        : Math.abs(mirrorAngles[0] - 151) > 12
-          ? 'The first mirror does not send the beam toward Mirror 2 yet.'
-          : 'The first reflection works. Now turn Mirror 2 toward the target.',
+        ? 'Mirror 1 sent the beam above the wall to Mirror 2, which turned it toward the target.'
+        : trace.stopReason === 'wall'
+          ? 'The beam reaches the wall before Mirror 2. Turn Mirror 1 so its reflected beam travels above the wall.'
+          : trace.stopReason === 'missed-next-mirror'
+            ? 'The reflected beam misses Mirror 2. Turn Mirror 1 until the glowing line touches it.'
+            : 'The beam reaches Mirror 2. Now turn Mirror 2 until the last glowing line crosses the target.',
     };
   }
   if (mission === 'periscope') {
-    const success =
-      Math.abs(mirrorAngles[0] - 45) <= 12 &&
-      Math.abs(mirrorAngles[1] - 45) <= 12;
+    const trace = traceReflections(getGuidedScene(mission, mirrorAngles));
+    const success = trace.success;
     return {
       success,
       title: success
@@ -1120,7 +1164,11 @@ function getStarterResult({
         : 'The eye still needs the light',
       message: success
         ? 'Two reflections carried light around the wall and into the eye.'
-        : 'Follow the beam to the first place it misses, then turn that mirror toward the next one.',
+        : trace.stopReason === 'wall'
+          ? 'The wall blocks this path. Turn the first mirror so the beam travels over it.'
+          : trace.stopReason === 'missed-next-mirror'
+            ? 'Turn Mirror 1 until its beam lands on Mirror 2.'
+            : 'Mirror 1 is connected. Turn Mirror 2 until the light reaches the eye.',
     };
   }
   if (mission === 'materials') {
@@ -1351,6 +1399,32 @@ function OpticsWorkshop({
                   +5°
                 </button>
               </div>
+              <span className={styles.eyebrow}>Move the optic</span>
+              <p className={styles.moveHint}>
+                Drag the purple grab zone on the stage, or use these arrows.
+              </p>
+              <div className={styles.movePad} aria-label="Move the optic">
+                {[
+                  ['←', -18, 0, 'Move left'],
+                  ['↑', 0, -18, 'Move up'],
+                  ['↓', 0, 18, 'Move down'],
+                  ['→', 18, 0, 'Move right'],
+                ].map(([symbol, dx, dy, label]) => (
+                  <button
+                    key={String(label)}
+                    aria-label={String(label)}
+                    onClick={() => {
+                      remember();
+                      setPosition((current) => ({
+                        x: Math.max(180, Math.min(620, current.x + Number(dx))),
+                        y: Math.max(70, Math.min(330, current.y + Number(dy))),
+                      }));
+                    }}
+                  >
+                    {symbol}
+                  </button>
+                ))}
+              </div>
               <span className={styles.eyebrow}>Light source</span>
               <div className={styles.choiceStrip}>
                 {(['white', 'red', 'green', 'blue'] as LightColor[]).map(
@@ -1458,6 +1532,7 @@ function WorkshopStage({
   onDragEnd: () => void;
   onRotate: (delta: number) => void;
 }) {
+  const activePointer = useRef<number | null>(null);
   const incoming = directionBetween({ x: 65, y: 220 }, position);
   const mirror: Mirror = {
     id: 'workshop',
@@ -1472,8 +1547,9 @@ function WorkshopStage({
   };
   const [a, b] = mirrorEndpoints(mirror);
   const dispersion = prismSpread(40);
-  const dragPoint = (event: React.PointerEvent<SVGSVGElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+  const dragPoint = (event: React.PointerEvent<SVGElement>) => {
+    const svg = event.currentTarget.ownerSVGElement ?? event.currentTarget;
+    const rect = svg.getBoundingClientRect();
     onDrag({
       x: Math.max(
         180,
@@ -1491,10 +1567,18 @@ function WorkshopStage({
         viewBox="0 0 760 400"
         aria-label={workshopDescription(optic, color, material, angle).detail}
         onPointerMove={(event) => {
-          if (event.buttons) dragPoint(event);
+          if (activePointer.current === event.pointerId) dragPoint(event);
         }}
-        onPointerUp={onDragEnd}
-        onPointerCancel={onDragEnd}
+        onPointerUp={(event) => {
+          if (activePointer.current !== event.pointerId) return;
+          activePointer.current = null;
+          onDragEnd();
+        }}
+        onPointerCancel={(event) => {
+          if (activePointer.current !== event.pointerId) return;
+          activePointer.current = null;
+          onDragEnd();
+        }}
       >
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
@@ -1545,12 +1629,19 @@ function WorkshopStage({
             if (event.key === ']') onRotate(5);
           }}
           onPointerDown={(event) => {
-            event.currentTarget.ownerSVGElement?.setPointerCapture(
-              event.pointerId,
-            );
+            event.preventDefault();
+            activePointer.current = event.pointerId;
+            event.currentTarget.setPointerCapture(event.pointerId);
             onDragStart();
+            dragPoint(event);
           }}
         >
+          <circle
+            cx={position.x}
+            cy={position.y}
+            r="94"
+            className={styles.dragTarget}
+          />
           {optic === 'mirror' && (
             <line
               x1={a.x}
@@ -1588,6 +1679,18 @@ function WorkshopStage({
             r="8"
             className={styles.mirrorHandle}
           />
+          <g className={styles.dragCallout}>
+            <rect
+              x={position.x - 42}
+              y={position.y - 112}
+              width="84"
+              height="25"
+              rx="12"
+            />
+            <text x={position.x} y={position.y - 95}>
+              DRAG ME
+            </text>
+          </g>
         </g>
         {showNormal && (
           <line
