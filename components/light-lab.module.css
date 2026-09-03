@@ -444,6 +444,11 @@
   stroke: none;
   touch-action: none;
 }
+.source .rotationHitTarget {
+  fill: rgba(34, 211, 238, 0.001);
+  stroke: none;
+  filter: none;
+}
 .rotationHitTarget:active {
   cursor: grabbing;
 }
@@ -917,6 +922,12 @@
   stroke: #fef08a;
   stroke-width: 3;
   pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.75));
+}
+.source .sourceKnob {
+  fill: #f59e0b;
+  stroke: #fef08a;
+  stroke-width: 3;
   filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.75));
 }
 .stageDock > rect {
