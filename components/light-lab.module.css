@@ -418,6 +418,70 @@
   stroke: #cffafe;
   stroke-width: 2;
 }
+.guidedOptic {
+  cursor: default;
+  outline: none;
+}
+.guidedOptic:focus-visible .rotationGuide {
+  stroke: #f0abfc;
+  opacity: 0.9;
+}
+.rotationGuide {
+  fill: none;
+  stroke: rgba(103, 232, 249, 0.35);
+  stroke-width: 2;
+  stroke-dasharray: 5 8;
+}
+.handleStem {
+  stroke: rgba(103, 232, 249, 0.72);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
+}
+.rotationHitTarget {
+  cursor: grab;
+  fill: rgba(34, 211, 238, 0.001);
+  stroke: none;
+  touch-action: none;
+}
+.rotationHitTarget:active {
+  cursor: grabbing;
+}
+.rotationKnob {
+  fill: #7e22ce;
+  stroke: #f0abfc;
+  stroke-width: 3;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(192, 132, 252, 0.8));
+}
+.scaleStem {
+  stroke: rgba(244, 114, 182, 0.75);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
+}
+.scaleHitTarget {
+  cursor: nwse-resize;
+  fill: rgba(244, 114, 182, 0.001);
+  stroke: none;
+  touch-action: none;
+}
+.scaleKnob {
+  fill: #be185d;
+  stroke: #fbcfe8;
+  stroke-width: 3;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(244, 114, 182, 0.75));
+}
+.dragSurface {
+  cursor: grab;
+  fill: rgba(255, 255, 255, 0.001);
+  stroke: none;
+  touch-action: none;
+}
+.dragSurface:active {
+  cursor: grabbing;
+}
 .beam line,
 .beamLine,
 .whiteBeam {
@@ -439,6 +503,12 @@
   stroke: #fbcfe8;
   stroke-width: 2;
 }
+.objectRail {
+  stroke: #475569;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 3 10;
+}
 .screen {
   fill: #cbd5e1;
 }
@@ -449,6 +519,24 @@
 .sample {
   stroke: rgba(255, 255, 255, 0.55);
   stroke-width: 2;
+}
+.sampleDock {
+  cursor: pointer;
+}
+.sampleChoice {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1.5;
+}
+.sampleDock text {
+  fill: #f8fafc;
+  font-size: 10px;
+  pointer-events: none;
+}
+.selectedSample .sampleChoice,
+.sampleDock > g:focus-visible .sampleChoice {
+  stroke: #22d3ee;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.65));
 }
 .clearglass {
   fill: rgba(103, 232, 249, 0.18);
@@ -785,6 +873,104 @@
   cursor: grab;
   outline: none;
 }
+.benchGrid {
+  fill: none;
+  stroke: rgba(103, 232, 249, 0.055);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.calculatedRay {
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.rayContact {
+  fill: #fff;
+  stroke: #22d3ee;
+  stroke-width: 2;
+  pointer-events: none;
+}
+.selectedObjectRing {
+  fill: rgba(126, 34, 206, 0.035);
+  stroke: rgba(216, 180, 254, 0.78);
+  stroke-width: 2;
+  stroke-dasharray: 6 7;
+  pointer-events: none;
+}
+.objectMoveTarget {
+  cursor: grab;
+  fill: rgba(255, 255, 255, 0.001);
+  stroke: none;
+  touch-action: none;
+}
+.objectMoveTarget:active {
+  cursor: grabbing;
+}
+.mirrorBacking {
+  stroke: #334155;
+  stroke-width: 17;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.sourceKnob {
+  fill: #f59e0b;
+  stroke: #fef08a;
+  stroke-width: 3;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.75));
+}
+.stageDock > rect {
+  fill: rgba(15, 23, 48, 0.96);
+  stroke: rgba(192, 132, 252, 0.45);
+  stroke-width: 1.5;
+}
+.stageDock > text {
+  fill: #d8b4fe;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.13em;
+}
+.dockButton {
+  cursor: pointer;
+  color: #d8b4fe;
+  outline: none;
+}
+.dockButton rect {
+  fill: #1a2242;
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-width: 1;
+}
+.dockButton text {
+  fill: #e2e8f0;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.dockButton:hover rect,
+.dockButton:focus-visible rect {
+  fill: rgba(126, 34, 206, 0.34);
+  stroke: #d8b4fe;
+}
+.selectedSummary {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(192, 132, 252, 0.25);
+  border-radius: 12px;
+  background: rgba(126, 34, 206, 0.09);
+  color: #d8b4fe;
+  font-size: 11px;
+  text-transform: capitalize;
+}
+.selectedSummary button {
+  min-height: 32px;
+  padding: 5px 9px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 9px;
+  background: rgba(127, 29, 29, 0.18);
+  color: #fecaca;
+}
 .dragTarget {
   fill: rgba(192, 132, 252, 0.04);
   stroke: rgba(192, 132, 252, 0.65);
@@ -947,10 +1133,11 @@
     justify-content: flex-start;
   }
   .stage svg {
-    min-width: 620px;
+    min-width: 0;
+    min-height: 0;
   }
   .stage {
-    overflow-x: auto;
+    overflow: hidden;
   }
   .controlStrip {
     grid-template-columns: 1fr;

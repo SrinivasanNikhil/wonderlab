@@ -1,6 +1,7 @@
 export type Point = { x: number; y: number };
 export type LightColor = 'white' | 'red' | 'green' | 'blue';
 export type MediumId = 'air' | 'water' | 'glass';
+export type MaterialId = 'clear-glass' | 'frosted-glass' | 'cardboard';
 
 export type RaySegment = {
   from: Point;
@@ -14,6 +15,95 @@ export type Mirror = {
   center: Point;
   angleDeg: number;
   length: number;
+};
+
+export type SceneMirror = Mirror & { kind: 'mirror' };
+
+export type Prism = {
+  kind: 'prism';
+  id: string;
+  points: Point[];
+  medium?: Exclude<MediumId, 'air'>;
+};
+
+export type ThinLens = {
+  kind: 'lens';
+  id: string;
+  center: Point;
+  angleDeg: number;
+  length: number;
+  focalLength: number;
+};
+
+export type SceneMaterial = {
+  kind: 'material';
+  id: string;
+  center: Point;
+  angleDeg: number;
+  length: number;
+  material: MaterialId;
+};
+
+export type LightSceneObject = SceneMirror | Prism | ThinLens | SceneMaterial;
+
+export type StageBounds = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type LightSource = {
+  origin: Point;
+  direction: Point;
+  color?: LightColor;
+  intensity?: number;
+};
+
+export type SceneRaySegment = RaySegment & {
+  branchId: string;
+  medium: MediumId;
+};
+
+export type RayHitEvent = {
+  branchId: string;
+  objectId: string;
+  objectType: LightSceneObject['kind'] | 'bounds';
+  interaction:
+    | 'reflection'
+    | 'refraction'
+    | 'total-internal-reflection'
+    | 'focusing'
+    | 'transmission'
+    | 'scatter'
+    | 'absorption'
+    | 'exit';
+  transition?: 'entry' | 'exit';
+  point: Point;
+  normal: Point;
+  incomingDirection: Point;
+  outgoingDirection?: Point;
+  color: LightColor;
+  distance: number;
+  bounce: number;
+};
+
+export type RayTermination = {
+  branchId: string;
+  point: Point;
+  color: LightColor;
+  reason:
+    | 'bounds'
+    | 'absorbed'
+    | 'max-bounces'
+    | 'max-distance'
+    | 'invalid-direction';
+};
+
+export type LightSceneTrace = {
+  segments: SceneRaySegment[];
+  hits: RayHitEvent[];
+  terminations: RayTermination[];
 };
 
 export type LightObstacle = {
@@ -82,12 +172,24 @@ export function reflect(direction: Point, normal: Point): Point {
 }
 
 export function mirrorEndpoints(mirror: Mirror): [Point, Point] {
-  const radians = (mirror.angleDeg * Math.PI) / 180;
+  return orientedSegmentEndpoints(mirror);
+}
+
+export function orientedSegmentEndpoints({
+  center,
+  angleDeg,
+  length,
+}: {
+  center: Point;
+  angleDeg: number;
+  length: number;
+}): [Point, Point] {
+  const radians = (angleDeg * Math.PI) / 180;
   const half = scale(
     { x: Math.cos(radians), y: Math.sin(radians) },
-    mirror.length / 2,
+    length / 2,
   );
-  return [subtract(mirror.center, half), add(mirror.center, half)];
+  return [subtract(center, half), add(center, half)];
 }
 
 export function mirrorNormal(mirror: Mirror): Point {
@@ -157,6 +259,469 @@ export function intersectRayObstacle(
     intersectRaySegment(origin, direction, bottomLeft, topLeft),
   ].filter((hit): hit is NonNullable<typeof hit> => hit !== null);
   return hits.sort((a, b) => a.distance - b.distance)[0] ?? null;
+}
+
+type SceneHitCandidate = {
+  key: string;
+  point: Point;
+  distance: number;
+  normal: Point;
+  objectId: string;
+  objectType: LightSceneObject['kind'] | 'bounds';
+  object?: LightSceneObject;
+};
+
+type ActiveSceneRay = {
+  branchId: string;
+  origin: Point;
+  segmentFrom: Point;
+  direction: Point;
+  color: LightColor;
+  intensity: number;
+  medium: MediumId;
+  prismId: string | null;
+  bounce: number;
+  splitDepth: number;
+  distanceTravelled: number;
+};
+
+function polygonCenter(points: Point[]): Point {
+  if (!points.length) return { x: 0, y: 0 };
+  return scale(
+    points.reduce((sum, point) => add(sum, point), { x: 0, y: 0 }),
+    1 / points.length,
+  );
+}
+
+function outwardEdgeNormal(start: Point, end: Point, center: Point): Point {
+  const edge = subtract(end, start);
+  let normal = normalize({ x: edge.y, y: -edge.x });
+  const midpoint = scale(add(start, end), 0.5);
+  if (dot(normal, subtract(midpoint, center)) < 0) normal = scale(normal, -1);
+  return normal;
+}
+
+function sceneCandidates(
+  origin: Point,
+  direction: Point,
+  objects: LightSceneObject[],
+  bounds: StageBounds,
+  currentPrismId: string | null,
+): SceneHitCandidate[] {
+  const candidates: SceneHitCandidate[] = [];
+
+  for (const object of objects) {
+    if (object.kind !== 'prism') {
+      const [start, end] = orientedSegmentEndpoints(object);
+      const hit = intersectRaySegment(origin, direction, start, end);
+      if (hit) {
+        candidates.push({
+          ...hit,
+          key: `${object.kind}:${object.id}`,
+          normal: mirrorNormal(object),
+          objectId: object.id,
+          objectType: object.kind,
+          object,
+        });
+      }
+      continue;
+    }
+
+    // A branch already inside one prism must leave it before another prism can
+    // affect its medium. Overlapping prisms are intentionally not modelled.
+    if (currentPrismId && currentPrismId !== object.id) continue;
+    if (object.points.length < 3) continue;
+    const center = polygonCenter(object.points);
+    object.points.forEach((start, edgeIndex) => {
+      const end = object.points[(edgeIndex + 1) % object.points.length];
+      const hit = intersectRaySegment(origin, direction, start, end);
+      if (!hit) return;
+      candidates.push({
+        ...hit,
+        key: `prism:${object.id}:${edgeIndex.toString().padStart(6, '0')}`,
+        normal: outwardEdgeNormal(start, end, center),
+        objectId: object.id,
+        objectType: 'prism',
+        object,
+      });
+    });
+  }
+
+  const corners = [
+    { x: bounds.x, y: bounds.y },
+    { x: bounds.x + bounds.width, y: bounds.y },
+    { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
+    { x: bounds.x, y: bounds.y + bounds.height },
+  ];
+  const boundsCenter = polygonCenter(corners);
+  corners.forEach((start, edgeIndex) => {
+    const end = corners[(edgeIndex + 1) % corners.length];
+    const hit = intersectRaySegment(origin, direction, start, end);
+    if (!hit) return;
+    candidates.push({
+      ...hit,
+      key: `bounds:${edgeIndex}`,
+      normal: outwardEdgeNormal(start, end, boundsCenter),
+      objectId: 'bounds',
+      objectType: 'bounds',
+    });
+  });
+
+  return candidates;
+}
+
+function closestSceneHit(candidates: SceneHitCandidate[]) {
+  return candidates.sort((a, b) => {
+    if (Math.abs(a.distance - b.distance) > EPSILON)
+      return a.distance - b.distance;
+    return a.key.localeCompare(b.key);
+  })[0];
+}
+
+function colorIndex(color: LightColor, medium: MediumId) {
+  return REFRACTIVE_INDEX[medium][color === 'white' ? 'green' : color];
+}
+
+function rotate(vector: Point, angleRad: number): Point {
+  const cosine = Math.cos(angleRad);
+  const sine = Math.sin(angleRad);
+  return normalize({
+    x: vector.x * cosine - vector.y * sine,
+    y: vector.x * sine + vector.y * cosine,
+  });
+}
+
+function deterministicScatter(direction: Point, objectId: string): Point {
+  let hash = 2166136261;
+  for (const character of objectId) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const sign = (hash & 1) === 0 ? -1 : 1;
+  const magnitudeDeg = 6 + ((hash >>> 1) % 601) / 100;
+  return rotate(direction, (sign * magnitudeDeg * Math.PI) / 180);
+}
+
+/**
+ * Educational thin-lens approximation: the incoming bundle is treated as
+ * locally collimated. A converging lens redirects the ray toward its focal
+ * point on the outgoing optical axis; a negative focal length redirects it
+ * away from the corresponding virtual focal point. This intentionally omits
+ * lens thickness, aberration, and wavelength-dependent focal length.
+ */
+function thinLensDirection(
+  incoming: Point,
+  hitPoint: Point,
+  lens: ThinLens,
+): Point {
+  let opticalAxis = mirrorNormal(lens);
+  if (dot(opticalAxis, incoming) < 0) opticalAxis = scale(opticalAxis, -1);
+  if (Math.abs(lens.focalLength) < EPSILON) return normalize(incoming);
+  const focalPoint = add(lens.center, scale(opticalAxis, lens.focalLength));
+  return lens.focalLength > 0
+    ? directionBetween(hitPoint, focalPoint)
+    : directionBetween(focalPoint, hitPoint);
+}
+
+/**
+ * Traces a static 2D optical scene. Call this when scene state changes; it is
+ * deterministic geometry and does not need its own animation loop.
+ */
+export function traceLightScene({
+  source,
+  objects,
+  bounds,
+  maxBounces = 12,
+  maxSplits = 1,
+  maxDistance = 10_000,
+  epsilon = 1e-5,
+}: {
+  source: LightSource;
+  objects: LightSceneObject[];
+  bounds: StageBounds;
+  maxBounces?: number;
+  maxSplits?: number;
+  maxDistance?: number;
+  epsilon?: number;
+}): LightSceneTrace {
+  const segments: SceneRaySegment[] = [];
+  const hits: RayHitEvent[] = [];
+  const terminations: RayTermination[] = [];
+  const initialDirection = normalize(source.direction);
+  const safeEpsilon = Math.max(EPSILON * 10, Math.abs(epsilon));
+
+  if (magnitude(initialDirection) < EPSILON) {
+    terminations.push({
+      branchId: 'ray',
+      point: source.origin,
+      color: source.color ?? 'white',
+      reason: 'invalid-direction',
+    });
+    return { segments, hits, terminations };
+  }
+
+  const queue: ActiveSceneRay[] = [
+    {
+      branchId: 'ray',
+      origin: source.origin,
+      segmentFrom: source.origin,
+      direction: initialDirection,
+      color: source.color ?? 'white',
+      intensity: Math.max(0, source.intensity ?? 1),
+      medium: 'air',
+      prismId: null,
+      bounce: 0,
+      splitDepth: 0,
+      distanceTravelled: 0,
+    },
+  ];
+
+  while (queue.length) {
+    const ray = queue.shift()!;
+    const remainingDistance = Math.max(0, maxDistance - ray.distanceTravelled);
+    const hit = closestSceneHit(
+      sceneCandidates(ray.origin, ray.direction, objects, bounds, ray.prismId),
+    );
+    const visibleDistance = hit
+      ? magnitude(subtract(hit.point, ray.segmentFrom))
+      : Number.POSITIVE_INFINITY;
+
+    if (!hit || visibleDistance > remainingDistance) {
+      const point = add(
+        ray.segmentFrom,
+        scale(ray.direction, remainingDistance),
+      );
+      if (remainingDistance > EPSILON) {
+        segments.push({
+          from: ray.segmentFrom,
+          to: point,
+          color: ray.color,
+          intensity: ray.intensity,
+          branchId: ray.branchId,
+          medium: ray.medium,
+        });
+      }
+      terminations.push({
+        branchId: ray.branchId,
+        point,
+        color: ray.color,
+        reason: 'max-distance',
+      });
+      continue;
+    }
+
+    segments.push({
+      from: ray.segmentFrom,
+      to: hit.point,
+      color: ray.color,
+      intensity: ray.intensity,
+      branchId: ray.branchId,
+      medium: ray.medium,
+    });
+
+    if (hit.objectType === 'bounds') {
+      hits.push({
+        branchId: ray.branchId,
+        objectId: 'bounds',
+        objectType: 'bounds',
+        interaction: 'exit',
+        point: hit.point,
+        normal: hit.normal,
+        incomingDirection: ray.direction,
+        color: ray.color,
+        distance: visibleDistance,
+        bounce: ray.bounce,
+      });
+      terminations.push({
+        branchId: ray.branchId,
+        point: hit.point,
+        color: ray.color,
+        reason: 'bounds',
+      });
+      continue;
+    }
+
+    if (ray.bounce >= Math.max(0, maxBounces)) {
+      terminations.push({
+        branchId: ray.branchId,
+        point: hit.point,
+        color: ray.color,
+        reason: 'max-bounces',
+      });
+      continue;
+    }
+
+    if (hit.objectType === 'mirror') {
+      const outgoing = reflect(ray.direction, hit.normal);
+      hits.push({
+        branchId: ray.branchId,
+        objectId: hit.objectId,
+        objectType: 'mirror',
+        interaction: 'reflection',
+        point: hit.point,
+        normal: hit.normal,
+        incomingDirection: ray.direction,
+        outgoingDirection: outgoing,
+        color: ray.color,
+        distance: visibleDistance,
+        bounce: ray.bounce,
+      });
+      queue.push({
+        ...ray,
+        origin: add(hit.point, scale(outgoing, safeEpsilon)),
+        segmentFrom: hit.point,
+        direction: outgoing,
+        intensity: ray.intensity * 0.98,
+        bounce: ray.bounce + 1,
+        distanceTravelled: ray.distanceTravelled + visibleDistance,
+      });
+      continue;
+    }
+
+    if (hit.objectType === 'lens') {
+      const lens = hit.object as ThinLens;
+      const outgoing = thinLensDirection(ray.direction, hit.point, lens);
+      hits.push({
+        branchId: ray.branchId,
+        objectId: lens.id,
+        objectType: 'lens',
+        interaction: 'focusing',
+        point: hit.point,
+        normal: hit.normal,
+        incomingDirection: ray.direction,
+        outgoingDirection: outgoing,
+        color: ray.color,
+        distance: visibleDistance,
+        bounce: ray.bounce,
+      });
+      queue.push({
+        ...ray,
+        origin: add(hit.point, scale(outgoing, safeEpsilon)),
+        segmentFrom: hit.point,
+        direction: outgoing,
+        intensity: ray.intensity * 0.96,
+        bounce: ray.bounce + 1,
+        distanceTravelled: ray.distanceTravelled + visibleDistance,
+      });
+      continue;
+    }
+
+    if (hit.objectType === 'material') {
+      const materialObject = hit.object as SceneMaterial;
+      const material = describeMaterial(materialObject.material);
+      if (materialObject.material === 'cardboard') {
+        hits.push({
+          branchId: ray.branchId,
+          objectId: materialObject.id,
+          objectType: 'material',
+          interaction: 'absorption',
+          point: hit.point,
+          normal: hit.normal,
+          incomingDirection: ray.direction,
+          color: ray.color,
+          distance: visibleDistance,
+          bounce: ray.bounce,
+        });
+        terminations.push({
+          branchId: ray.branchId,
+          point: hit.point,
+          color: ray.color,
+          reason: 'absorbed',
+        });
+        continue;
+      }
+
+      const scattered = materialObject.material === 'frosted-glass';
+      const outgoing = scattered
+        ? deterministicScatter(ray.direction, materialObject.id)
+        : ray.direction;
+      hits.push({
+        branchId: ray.branchId,
+        objectId: materialObject.id,
+        objectType: 'material',
+        interaction: scattered ? 'scatter' : 'transmission',
+        point: hit.point,
+        normal: hit.normal,
+        incomingDirection: ray.direction,
+        outgoingDirection: outgoing,
+        color: ray.color,
+        distance: visibleDistance,
+        bounce: ray.bounce,
+      });
+      queue.push({
+        ...ray,
+        origin: add(hit.point, scale(outgoing, safeEpsilon)),
+        segmentFrom: hit.point,
+        direction: outgoing,
+        intensity: ray.intensity * material.transmission,
+        bounce: ray.bounce + 1,
+        distanceTravelled: ray.distanceTravelled + visibleDistance,
+      });
+      continue;
+    }
+
+    const prism = hit.object as Prism;
+    const entering = ray.prismId !== prism.id;
+    const nextMedium: MediumId = entering ? (prism.medium ?? 'glass') : 'air';
+    const colors: LightColor[] =
+      entering &&
+      ray.color === 'white' &&
+      ray.splitDepth < Math.max(0, maxSplits)
+        ? ['red', 'green', 'blue']
+        : [ray.color];
+
+    colors.forEach((color) => {
+      const refraction = refract(
+        ray.direction,
+        entering ? hit.normal : scale(hit.normal, -1),
+        colorIndex(color, ray.medium),
+        colorIndex(color, nextMedium),
+      );
+      const outgoing = refraction.direction;
+      const childId =
+        colors.length > 1 ? `${ray.branchId}.${color}` : ray.branchId;
+      hits.push({
+        branchId: childId,
+        objectId: prism.id,
+        objectType: 'prism',
+        interaction: refraction.totalInternalReflection
+          ? 'total-internal-reflection'
+          : 'refraction',
+        transition: refraction.totalInternalReflection
+          ? undefined
+          : entering
+            ? 'entry'
+            : 'exit',
+        point: hit.point,
+        normal: hit.normal,
+        incomingDirection: ray.direction,
+        outgoingDirection: outgoing,
+        color,
+        distance: visibleDistance,
+        bounce: ray.bounce,
+      });
+      queue.push({
+        ...ray,
+        branchId: childId,
+        origin: add(hit.point, scale(outgoing, safeEpsilon)),
+        segmentFrom: hit.point,
+        direction: outgoing,
+        color,
+        intensity: ray.intensity * (colors.length > 1 ? 0.32 : 0.96),
+        medium: refraction.totalInternalReflection ? ray.medium : nextMedium,
+        prismId: refraction.totalInternalReflection
+          ? ray.prismId
+          : entering
+            ? prism.id
+            : null,
+        bounce: ray.bounce + 1,
+        splitDepth: ray.splitDepth + (colors.length > 1 ? 1 : 0),
+        distanceTravelled: ray.distanceTravelled + visibleDistance,
+      });
+    });
+  }
+
+  return { segments, hits, terminations };
 }
 
 export function traceReflections({
@@ -316,9 +881,7 @@ export function targetReached(
   return pointDistanceToRay(point, rayOrigin, rayDirection) <= radius;
 }
 
-export function describeMaterial(
-  material: 'clear-glass' | 'frosted-glass' | 'cardboard',
-) {
+export function describeMaterial(material: MaterialId) {
   if (material === 'clear-glass')
     return {
       term: 'Transparent',

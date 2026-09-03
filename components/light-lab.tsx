@@ -1,11 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Atom,
   BookOpen,
   CheckCircle2,
-  Eye,
   FlaskConical,
   Glasses,
   Lightbulb,
@@ -26,6 +25,14 @@ import {
 
 import { SaveExperimentButton } from '@/components/save-experiment-button';
 import { StaticLink } from '@/components/static-link';
+import {
+  LensIcon,
+  LightSourceIcon,
+  MaterialSampleIcon,
+  MirrorIcon,
+  PrismIcon,
+  ScreenTargetIcon,
+} from '@/components/optics-art';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -36,7 +43,9 @@ import {
   mirrorNormal,
   prismSpread,
   reflect,
+  traceLightScene,
   traceReflections,
+  type LightSceneObject,
   type LightColor,
   type LightObstacle,
   type Mirror,
@@ -56,6 +65,15 @@ type MissionId =
   | 'periscope';
 type Optic = 'mirror' | 'prism' | 'lens' | 'material';
 type MaterialId = 'clear-glass' | 'frosted-glass' | 'cardboard';
+type WorkshopObject = {
+  id: string;
+  optic: Optic;
+  position: Point;
+  angle: number;
+  scale: number;
+  material: MaterialId;
+};
+const WORKSHOP_SOURCE: Point = { x: 82, y: 205 };
 
 const MISSIONS: {
   id: MissionId;
@@ -173,6 +191,8 @@ export function LightLab() {
   const [shadowPosition, setShadowPosition] = useState(55);
   const [material, setMaterial] = useState<MaterialId>('clear-glass');
   const [starterColor, setStarterColor] = useState<LightColor>('white');
+  const [prismAngle, setPrismAngle] = useState(0);
+  const [prismPosition, setPrismPosition] = useState<Point>({ x: 430, y: 210 });
   const [showLabels, setShowLabels] = useState(true);
   const [showPaths, setShowPaths] = useState(true);
   const mission = MISSIONS[missionIndex];
@@ -185,6 +205,8 @@ export function LightLab() {
     setShadowPosition(55);
     setMaterial('clear-glass');
     setStarterColor('white');
+    setPrismAngle(0);
+    setPrismPosition({ x: 430, y: 210 });
   };
 
   const result = getStarterResult({
@@ -291,24 +313,22 @@ export function LightLab() {
                   <StarterStage
                     mission={mission.id}
                     mirrorAngles={mirrorAngles}
+                    setMirrorAngles={setMirrorAngles}
                     shadowPosition={shadowPosition}
+                    setShadowPosition={setShadowPosition}
                     material={material}
+                    setMaterial={setMaterial}
                     lightColor={starterColor}
+                    prismAngle={prismAngle}
+                    setPrismAngle={setPrismAngle}
+                    prismPosition={prismPosition}
+                    setPrismPosition={setPrismPosition}
                     beamOn={hasRun && showPaths}
                     showLabels={showLabels}
                     success={hasRun && result.success}
                   />
                   <StarterControls
                     mission={mission.id}
-                    mirrorAngles={mirrorAngles}
-                    setMirrorAngles={(angles) => {
-                      setMirrorAngles(angles);
-                    }}
-                    shadowPosition={shadowPosition}
-                    setShadowPosition={(value) => {
-                      setShadowPosition(value);
-                      setHasRun(false);
-                    }}
                     material={material}
                     setMaterial={(value) => {
                       setMaterial(value);
@@ -392,7 +412,7 @@ export function LightLab() {
 
                 <SaveExperimentButton
                   disabled={!hasRun}
-                  saveKey={`${mission.id}-${prediction}-${mirrorAngles.join('-')}-${shadowPosition}-${material}-${starterColor}-${hasRun}`}
+                  saveKey={`${mission.id}-${prediction}-${mirrorAngles.join('-')}-${shadowPosition}-${material}-${starterColor}-${prismAngle}-${Math.round(prismPosition.x)}-${Math.round(prismPosition.y)}-${hasRun}`}
                   experiment={{
                     lab: 'light',
                     title: mission.title,
@@ -409,6 +429,7 @@ export function LightLab() {
                           ? 'White light'
                           : `${starterColor} light`,
                       'Mirror angles': `${mirrorAngles[0]}°, ${mirrorAngles[1]}°`,
+                      'Prism pose': `${prismAngle}° at ${Math.round(prismPosition.x)}, ${Math.round(prismPosition.y)}`,
                       Material:
                         MATERIALS.find((item) => item.id === material)?.label ??
                         material,
@@ -485,20 +506,12 @@ function LightHeader() {
 
 function StarterControls({
   mission,
-  mirrorAngles,
-  setMirrorAngles,
-  shadowPosition,
-  setShadowPosition,
   material,
   setMaterial,
   lightColor,
   setLightColor,
 }: {
   mission: MissionId;
-  mirrorAngles: [number, number];
-  setMirrorAngles: (value: [number, number]) => void;
-  shadowPosition: number;
-  setShadowPosition: (value: number) => void;
   material: MaterialId;
   setMaterial: (value: MaterialId) => void;
   lightColor: LightColor;
@@ -509,64 +522,17 @@ function StarterControls({
     mission === 'obstacle' ||
     mission === 'periscope'
   ) {
-    const count = mission === 'target' ? 1 : 2;
     return (
-      <div className={styles.controlStrip}>
-        {Array.from({ length: count }, (_, index) => {
-          const changeAngle = (nextAngle: number) => {
-            const next: [number, number] = [...mirrorAngles];
-            next[index] = (nextAngle + 180) % 180;
-            setMirrorAngles(next);
-          };
-          return (
-            <div className={styles.mirrorControl} key={index}>
-              <label>
-                <span>
-                  Turn Mirror {index + 1}{' '}
-                  <strong>{mirrorAngles[index]}°</strong>
-                </span>
-                <small>Watch where the reflected beam points.</small>
-                <input
-                  type="range"
-                  min="0"
-                  max="179"
-                  value={mirrorAngles[index]}
-                  aria-label={`Turn Mirror ${index + 1}`}
-                  onChange={(event) => changeAngle(Number(event.target.value))}
-                />
-              </label>
-              <div className={styles.nudgeButtons}>
-                <button onClick={() => changeAngle(mirrorAngles[index] - 5)}>
-                  ↶ Turn left
-                </button>
-                <button onClick={() => changeAngle(mirrorAngles[index] + 5)}>
-                  Turn right ↷
-                </button>
-              </div>
-            </div>
-          );
-        })}
+      <div className={styles.tipStrip}>
+        <Move /> Drag each cyan rotation handle on the stage. Select a mirror
+        and use ←/→ or [/] for precise adjustments.
       </div>
     );
   }
   if (mission === 'shadow') {
     return (
-      <div className={styles.controlStrip}>
-        <label>
-          <span>
-            Toy position{' '}
-            <strong>
-              {shadowPosition < 45 ? 'Near the light' : 'Near the screen'}
-            </strong>
-          </span>
-          <input
-            type="range"
-            min="20"
-            max="80"
-            value={shadowPosition}
-            onChange={(event) => setShadowPosition(Number(event.target.value))}
-          />
-        </label>
+      <div className={styles.tipStrip}>
+        <Move /> Drag the pink toy along its stage rail to change the shadow.
       </div>
     );
   }
@@ -608,21 +574,44 @@ function StarterControls({
   );
 }
 
+function svgPointerPoint(event: React.PointerEvent<SVGElement>): Point {
+  const svg = event.currentTarget.ownerSVGElement ?? event.currentTarget;
+  const rect = svg.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) * 760) / rect.width,
+    y: ((event.clientY - rect.top) * 400) / rect.height,
+  };
+}
+
 function StarterStage({
   mission,
   mirrorAngles,
+  setMirrorAngles,
   shadowPosition,
+  setShadowPosition,
   material,
+  setMaterial,
   lightColor,
+  prismAngle,
+  setPrismAngle,
+  prismPosition,
+  setPrismPosition,
   beamOn,
   showLabels,
   success,
 }: {
   mission: MissionId;
   mirrorAngles: [number, number];
+  setMirrorAngles: (value: [number, number]) => void;
   shadowPosition: number;
+  setShadowPosition: (value: number) => void;
   material: MaterialId;
+  setMaterial: (value: MaterialId) => void;
   lightColor: LightColor;
+  prismAngle: number;
+  setPrismAngle: (value: number) => void;
+  prismPosition: Point;
+  setPrismPosition: (value: Point) => void;
   beamOn: boolean;
   showLabels: boolean;
   success: boolean;
@@ -631,6 +620,7 @@ function StarterStage({
     return (
       <ShadowStage
         position={shadowPosition}
+        onPositionChange={setShadowPosition}
         beamOn={beamOn}
         showLabels={showLabels}
       />
@@ -639,13 +629,22 @@ function StarterStage({
     return (
       <MaterialStage
         material={material}
+        onMaterialChange={setMaterial}
         beamOn={beamOn}
         showLabels={showLabels}
       />
     );
   if (mission === 'rainbow')
     return (
-      <PrismStage color={lightColor} beamOn={beamOn} showLabels={showLabels} />
+      <PrismStage
+        color={lightColor}
+        beamOn={beamOn}
+        showLabels={showLabels}
+        angle={prismAngle}
+        position={prismPosition}
+        onAngleChange={setPrismAngle}
+        onPositionChange={setPrismPosition}
+      />
     );
   if (mission === 'vision')
     return <VisionStage beamOn={beamOn} showLabels={showLabels} />;
@@ -653,6 +652,7 @@ function StarterStage({
     <MirrorStage
       mission={mission}
       angles={mirrorAngles}
+      onAnglesChange={setMirrorAngles}
       beamOn={beamOn}
       showLabels={showLabels}
       success={success}
@@ -663,16 +663,19 @@ function StarterStage({
 function MirrorStage({
   mission,
   angles,
+  onAnglesChange,
   beamOn,
   showLabels,
   success,
 }: {
   mission: MissionId;
   angles: [number, number];
+  onAnglesChange: (value: [number, number]) => void;
   beamOn: boolean;
   showLabels: boolean;
   success: boolean;
 }) {
+  const rotatingPointer = useRef<{ pointerId: number; mirrorIndex: number } | null>(null);
   const scene = getGuidedScene(mission, angles);
   const trace = traceReflections(scene);
   const firstDirection = directionBetween(
@@ -725,7 +728,11 @@ function MirrorStage({
         ))}
         <g className={styles.source}>
           <circle cx={scene.source.x} cy={scene.source.y} r="24" />
-          <SunMedium x={scene.source.x - 12} y={scene.source.y - 12} />
+          <LightSourceIcon
+            x={scene.source.x - 9}
+            y={scene.source.y - 9}
+            size={18}
+          />
           {showLabels && (
             <text x={scene.source.x} y={scene.source.y + 44}>
               START · flashlight
@@ -751,8 +758,40 @@ function MirrorStage({
         )}
         {scene.mirrors.map((mirror, index) => {
           const [a, b] = mirrorEndpoints(mirror);
+          const radians = (mirror.angleDeg * Math.PI) / 180;
+          const handle = {
+            x: mirror.center.x + Math.cos(radians) * (mirror.length / 2 + 24),
+            y: mirror.center.y + Math.sin(radians) * (mirror.length / 2 + 24),
+          };
+          const updateAngle = (nextAngle: number) => {
+            const next: [number, number] = [...angles];
+            next[index] = ((Math.round(nextAngle) % 180) + 180) % 180;
+            onAnglesChange(next);
+          };
           return (
-            <g key={mirror.id}>
+            <g
+              key={mirror.id}
+              className={styles.guidedOptic}
+              tabIndex={0}
+              role="application"
+              aria-label={`Rotate mirror ${index + 1}, currently ${mirror.angleDeg} degrees`}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft' || event.key === '[') {
+                  event.preventDefault();
+                  updateAngle(mirror.angleDeg - (event.shiftKey ? 10 : 2));
+                }
+                if (event.key === 'ArrowRight' || event.key === ']') {
+                  event.preventDefault();
+                  updateAngle(mirror.angleDeg + (event.shiftKey ? 10 : 2));
+                }
+              }}
+            >
+              <circle
+                cx={mirror.center.x}
+                cy={mirror.center.y}
+                r="70"
+                className={styles.rotationGuide}
+              />
               <line
                 x1={a.x}
                 y1={a.y}
@@ -766,6 +805,57 @@ function MirrorStage({
                 r="7"
                 className={styles.mirrorHandle}
               />
+              <line
+                x1={b.x}
+                y1={b.y}
+                x2={handle.x}
+                y2={handle.y}
+                className={styles.handleStem}
+              />
+              <circle
+                cx={handle.x}
+                cy={handle.y}
+                r="54"
+                className={styles.rotationHitTarget}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  rotatingPointer.current = {
+                    pointerId: event.pointerId,
+                    mirrorIndex: index,
+                  };
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerMove={(event) => {
+                  if (
+                    rotatingPointer.current?.pointerId !== event.pointerId ||
+                    rotatingPointer.current.mirrorIndex !== index
+                  )
+                    return;
+                  const point = svgPointerPoint(event);
+                  updateAngle(
+                    (Math.atan2(
+                      point.y - mirror.center.y,
+                      point.x - mirror.center.x,
+                    ) *
+                      180) /
+                      Math.PI,
+                  );
+                }}
+                onPointerUp={(event) => {
+                  if (rotatingPointer.current?.pointerId === event.pointerId)
+                    rotatingPointer.current = null;
+                }}
+                onPointerCancel={() => {
+                  rotatingPointer.current = null;
+                }}
+              />
+              <circle
+                cx={handle.x}
+                cy={handle.y}
+                r="9"
+                className={styles.rotationKnob}
+                aria-hidden="true"
+              />
               {showLabels && (
                 <text x={mirror.center.x} y={mirror.center.y + 78}>
                   mirror {index + 1}
@@ -776,7 +866,11 @@ function MirrorStage({
         })}
         <g className={targetIsHit ? styles.targetHit : styles.target}>
           <circle cx={scene.target.x} cy={scene.target.y} r="27" />
-          <Target x={scene.target.x - 13} y={scene.target.y - 13} />
+          <ScreenTargetIcon
+            x={scene.target.x - 10}
+            y={scene.target.y - 10}
+            size={20}
+          />
           {showLabels && (
             <text x={scene.target.x} y={scene.target.y + 48}>
               {mission === 'periscope' ? 'eye' : 'target'}
@@ -838,13 +932,16 @@ function getGuidedScene(mission: MissionId, angles: [number, number]) {
 
 function ShadowStage({
   position,
+  onPositionChange,
   beamOn,
   showLabels,
 }: {
   position: number;
+  onPositionChange: (value: number) => void;
   beamOn: boolean;
   showLabels: boolean;
 }) {
+  const activePointer = useRef<number | null>(null);
   const objectX = 130 + position * 4.4;
   const shadowHeight = 190 - position * 1.25;
   return (
@@ -864,14 +961,65 @@ function ShadowStage({
             className={styles.flashlightCone}
           />
         )}
-        <rect
-          x={objectX}
-          y="148"
-          width="30"
-          height="104"
-          rx="14"
-          className={styles.blocker}
-        />
+        <line x1="218" y1="273" x2="492" y2="273" className={styles.objectRail} />
+        <g
+          className={styles.guidedOptic}
+          tabIndex={0}
+          role="application"
+          aria-label={`Move the shadow toy, currently ${position < 45 ? 'near the light' : 'near the screen'}. Use left and right arrow keys.`}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+              event.preventDefault();
+              onPositionChange(
+                Math.max(
+                  20,
+                  Math.min(
+                    80,
+                    position +
+                      (event.key === 'ArrowLeft' ? -1 : 1) *
+                        (event.shiftKey ? 5 : 2),
+                  ),
+                ),
+              );
+            }
+          }}
+        >
+          <rect
+            x={objectX}
+            y="148"
+            width="30"
+            height="104"
+            rx="14"
+            className={styles.blocker}
+          />
+          <rect
+            x={objectX - 28}
+            y="130"
+            width="86"
+            height="142"
+            rx="24"
+            className={styles.dragSurface}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              activePointer.current = event.pointerId;
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              if (activePointer.current !== event.pointerId) return;
+              const point = svgPointerPoint(event);
+              onPositionChange(
+                Math.max(20, Math.min(80, (point.x - 145) / 4.4)),
+              );
+            }}
+            onPointerUp={() => {
+              activePointer.current = null;
+            }}
+            onPointerCancel={() => {
+              activePointer.current = null;
+            }}
+          />
+          <circle cx={objectX + 15} cy="273" r="8" className={styles.rotationKnob} />
+        </g>
         <rect
           x="690"
           y="55"
@@ -910,10 +1058,12 @@ function ShadowStage({
 
 function MaterialStage({
   material,
+  onMaterialChange,
   beamOn,
   showLabels,
 }: {
   material: MaterialId;
+  onMaterialChange: (value: MaterialId) => void;
   beamOn: boolean;
   showLabels: boolean;
 }) {
@@ -975,6 +1125,37 @@ function MaterialStage({
             </text>
           </>
         )}
+        <g className={styles.sampleDock}>
+          {MATERIALS.map((item, index) => {
+            const x = 176 + index * 148;
+            return (
+              <g
+                key={item.id}
+                tabIndex={0}
+                role="application"
+                aria-label={`Place ${item.label} in the beam`}
+                className={material === item.id ? styles.selectedSample : ''}
+                onClick={() => onMaterialChange(item.id)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onMaterialChange(item.id);
+                  }
+                }}
+              >
+                <rect
+                  x={x}
+                  y="340"
+                  width="128"
+                  height="42"
+                  rx="12"
+                  className={`${styles.sampleChoice} ${styles[item.id.replace('-', '')]}`}
+                />
+                <text x={x + 64} y="366">{item.label}</text>
+              </g>
+            );
+          })}
+        </g>
       </svg>
     </div>
   );
@@ -984,15 +1165,31 @@ function PrismStage({
   color,
   beamOn,
   showLabels,
+  angle,
+  position,
+  onAngleChange,
+  onPositionChange,
 }: {
   color: LightColor;
   beamOn: boolean;
   showLabels: boolean;
+  angle: number;
+  position: Point;
+  onAngleChange: (value: number) => void;
+  onPositionChange: (value: Point) => void;
 }) {
+  const activePointer = useRef<'move' | 'rotate' | null>(null);
+  const dragOffset = useRef<Point>({ x: 0, y: 0 });
   const rays =
     color === 'white'
       ? (['red', 'green', 'blue'] as const)
       : ([color] as const);
+  const radians = (angle * Math.PI) / 180;
+  const rotationHandle = {
+    x: position.x + Math.sin(radians) * 105,
+    y: position.y - Math.cos(radians) * 105,
+  };
+  const beamHitsPrism = Math.abs(position.y - 210) < 72;
   return (
     <div className={styles.stage}>
       <svg
@@ -1006,9 +1203,120 @@ function PrismStage({
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
           <circle cx="70" cy="210" r="25" />
-          <SunMedium x="58" y="198" />
+          <LightSourceIcon x="61" y="201" size={18} />
         </g>
-        <polygon points="335,310 430,80 525,310" className={styles.prism} />
+        <g
+          className={styles.guidedOptic}
+          tabIndex={0}
+          role="application"
+          aria-label={`Glass prism at ${Math.round(position.x)}, ${Math.round(position.y)}, rotated ${angle} degrees. Use arrow keys to move and bracket keys to rotate.`}
+          onKeyDown={(event) => {
+            const step = event.shiftKey ? 16 : 6;
+            if (event.key === 'ArrowLeft')
+              onPositionChange({ ...position, x: Math.max(205, position.x - step) });
+            if (event.key === 'ArrowRight')
+              onPositionChange({ ...position, x: Math.min(610, position.x + step) });
+            if (event.key === 'ArrowUp')
+              onPositionChange({ ...position, y: Math.max(105, position.y - step) });
+            if (event.key === 'ArrowDown')
+              onPositionChange({ ...position, y: Math.min(295, position.y + step) });
+            if (event.key === '[') onAngleChange((angle + 178) % 180);
+            if (event.key === ']') onAngleChange((angle + 2) % 180);
+            if (
+              ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '[', ']'].includes(
+                event.key,
+              )
+            )
+              event.preventDefault();
+          }}
+        >
+          <circle
+            cx={position.x}
+            cy={position.y}
+            r="88"
+            className={styles.rotationGuide}
+          />
+          <g transform={`translate(${position.x} ${position.y}) rotate(${angle})`}>
+            <polygon
+              points="-58,60 0,-70 58,60"
+              className={styles.prism}
+            />
+            <polygon
+              points="-76,78 0,-88 76,78"
+              className={styles.dragSurface}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                activePointer.current = 'move';
+                const point = svgPointerPoint(event);
+                dragOffset.current = {
+                  x: point.x - position.x,
+                  y: point.y - position.y,
+                };
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (activePointer.current !== 'move') return;
+                const point = svgPointerPoint(event);
+                onPositionChange({
+                  x: Math.max(205, Math.min(610, point.x - dragOffset.current.x)),
+                  y: Math.max(105, Math.min(295, point.y - dragOffset.current.y)),
+                });
+              }}
+              onPointerUp={() => {
+                activePointer.current = null;
+              }}
+              onPointerCancel={() => {
+                activePointer.current = null;
+              }}
+            />
+          </g>
+          <line
+            x1={position.x}
+            y1={position.y}
+            x2={rotationHandle.x}
+            y2={rotationHandle.y}
+            className={styles.handleStem}
+          />
+          <circle
+            cx={rotationHandle.x}
+            cy={rotationHandle.y}
+            r="54"
+            className={styles.rotationHitTarget}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              activePointer.current = 'rotate';
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              if (activePointer.current !== 'rotate') return;
+              const point = svgPointerPoint(event);
+              onAngleChange(
+                ((Math.round(
+                  (Math.atan2(point.y - position.y, point.x - position.x) *
+                    180) /
+                    Math.PI +
+                    90,
+                ) %
+                  180) +
+                  180) %
+                  180,
+              );
+            }}
+            onPointerUp={() => {
+              activePointer.current = null;
+            }}
+            onPointerCancel={() => {
+              activePointer.current = null;
+            }}
+          />
+          <circle
+            cx={rotationHandle.x}
+            cy={rotationHandle.y}
+            r="9"
+            className={styles.rotationKnob}
+            aria-hidden="true"
+          />
+        </g>
         <rect
           x="690"
           y="55"
@@ -1022,17 +1330,25 @@ function PrismStage({
             <line
               x1="94"
               y1="210"
-              x2="391"
+              x2={beamHitsPrism ? position.x - 45 : 690}
               y2="210"
               className={styles.whiteBeam}
             />
-            {rays.map((ray, index) => (
+            {beamHitsPrism && rays.map((ray, index) => (
               <line
                 key={ray}
-                x1="468"
-                y1="210"
+                x1={position.x + 38}
+                y1={position.y}
                 x2="692"
-                y2={color === 'white' ? 154 + index * 52 : 210}
+                y2={
+                  position.y +
+                  Math.tan(
+                    ((angle + (color === 'white' ? (index - 1) * 8 : 4)) *
+                      Math.PI) /
+                      180,
+                  ) *
+                    (692 - position.x)
+                }
                 className={styles.spectrumRay}
                 style={{ stroke: ray }}
               />
@@ -1044,8 +1360,8 @@ function PrismStage({
             <text x="70" y="255">
               {color === 'white' ? 'white light' : `${color} laser`}
             </text>
-            <text x="430" y="350">
-              glass prism
+            <text x={position.x} y={Math.min(370, position.y + 118)}>
+              glass prism · drag + rotate
             </text>
             <text x="697" y="368">
               screen
@@ -1223,26 +1539,79 @@ function OpticsWorkshop({
   showLabels: boolean;
   setShowLabels: (value: boolean) => void;
 }) {
-  const [optic, setOptic] = useState<Optic>('mirror');
   const [sourceColor, setSourceColor] = useState<LightColor>('white');
-  const [angle, setAngle] = useState(38);
-  const [position, setPosition] = useState<Point>({ x: 385, y: 205 });
+  const [sourceAngle, setSourceAngle] = useState(0);
   const [beamOn, setBeamOn] = useState(true);
   const [showNormal, setShowNormal] = useState(false);
   const [showAngles, setShowAngles] = useState(false);
-  const [material, setMaterial] = useState<MaterialId>('clear-glass');
-  const [previous, setPrevious] = useState<{
-    angle: number;
-    position: Point;
-  } | null>(null);
-  const dragging = useRef(false);
-  const description = workshopDescription(optic, sourceColor, material, angle);
-  const remember = () => setPrevious({ angle, position });
+  const objectCounter = useRef(2);
+  const [objects, setObjects] = useState<WorkshopObject[]>([
+    {
+      id: 'optic-1',
+      optic: 'mirror',
+      position: { x: 385, y: 205 },
+      angle: 38,
+      scale: 0.78,
+      material: 'clear-glass',
+    },
+  ]);
+  const [selectedId, setSelectedId] = useState('optic-1');
+  const [history, setHistory] = useState<WorkshopObject[][]>([]);
+  const selected =
+    objects.find((item) => item.id === selectedId) ?? objects[0] ?? null;
+  const description = selected
+    ? workshopDescription(
+        selected.optic,
+        sourceColor,
+        selected.material,
+        selected.angle,
+      )
+    : {
+        term: 'Open bench',
+        title: 'Add an optic',
+        summary: 'Choose equipment from the dock to begin.',
+        detail: 'Build a path with mirrors, prisms, lenses, and materials.',
+      };
+  const remember = () =>
+    setHistory((current) => [...current.slice(-19), objects]);
+  const changeObject = (id: string, change: Partial<WorkshopObject>) =>
+    setObjects((current) =>
+      current.map((item) => (item.id === id ? { ...item, ...change } : item)),
+    );
+  const addObject = (optic: Optic) => {
+    if (objects.length >= 8) return;
+    remember();
+    const id = `optic-${objectCounter.current++}`;
+    const offset = (objects.length % 4) * 34;
+    setObjects((current) => [
+      ...current,
+      {
+        id,
+        optic,
+        position: { x: 310 + offset, y: 150 + offset * 0.65 },
+        angle: optic === 'mirror' ? 45 : 0,
+        scale: 0.74,
+        material: 'clear-glass',
+      },
+    ]);
+    setSelectedId(id);
+  };
   const reset = () => {
-    setAngle(38);
-    setPosition({ x: 385, y: 205 });
-    setOptic('mirror');
+    setHistory((current) => [...current.slice(-19), objects]);
+    setObjects([
+      {
+        id: 'optic-1',
+        optic: 'mirror',
+        position: { x: 385, y: 205 },
+        angle: 38,
+        scale: 0.78,
+        material: 'clear-glass',
+      },
+    ]);
+    setSelectedId('optic-1');
+    objectCounter.current = 2;
     setSourceColor('white');
+    setSourceAngle(0);
     setBeamOn(true);
   };
   return (
@@ -1252,12 +1621,12 @@ function OpticsWorkshop({
           <Badge>Optics Workshop</Badge>
           <h2>Invent your own light path</h2>
           <p>
-            Drag the selected optic, rotate it, and compare what mirrors,
-            prisms, lenses and materials do.
+            Drag, rotate, and resize optics directly on the stage, then compare
+            what mirrors, prisms, lenses and materials do.
           </p>
         </div>
         <span>
-          <Move /> Drag objects directly on the stage
+          <Move /> Move, rotate &amp; resize on stage
         </span>
       </div>
       <div className={styles.workbench}>
@@ -1291,29 +1660,19 @@ function OpticsWorkshop({
               </div>
             </div>
             <WorkshopStage
-              optic={optic}
+              objects={objects}
+              selectedId={selectedId}
               color={sourceColor}
-              angle={angle}
-              position={position}
-              material={material}
+              sourceAngle={sourceAngle}
               beamOn={beamOn}
               showNormal={showNormal}
               showAngles={showAngles}
               showLabels={showLabels}
-              onDragStart={() => {
-                remember();
-                dragging.current = true;
-              }}
-              onDrag={(point) => {
-                if (dragging.current) setPosition(point);
-              }}
-              onDragEnd={() => {
-                dragging.current = false;
-              }}
-              onRotate={(delta) => {
-                remember();
-                setAngle((value) => (value + delta + 180) % 180);
-              }}
+              onSelect={setSelectedId}
+              onInteractionStart={remember}
+              onChangeObject={changeObject}
+              onAddObject={addObject}
+              onSourceAngleChange={setSourceAngle}
             />
             <div className={styles.workshopActions}>
               <Button onClick={() => setBeamOn(!beamOn)}>
@@ -1321,13 +1680,14 @@ function OpticsWorkshop({
               </Button>
               <Button
                 variant="outline"
-                disabled={!previous}
+                disabled={!history.length}
                 onClick={() => {
-                  if (previous) {
-                    setAngle(previous.angle);
-                    setPosition(previous.position);
-                    setPrevious(null);
-                  }
+                  const previous = history.at(-1);
+                  if (!previous) return;
+                  setObjects(previous);
+                  setHistory((current) => current.slice(0, -1));
+                  if (!previous.some((item) => item.id === selectedId))
+                    setSelectedId(previous[0]?.id ?? '');
                 }}
               >
                 Undo
@@ -1342,89 +1702,39 @@ function OpticsWorkshop({
           <Card className={styles.toolbox}>
             <CardContent>
               <span className={styles.eyebrow}>Object tray</span>
-              <h3>Choose an optic</h3>
+              <h3>Add equipment</h3>
+              <p className={styles.moveHint}>
+                Add several optics, then move, rotate, and resize them directly
+                on the stage. Use the pink square handle to change size.
+              </p>
               <div className={styles.opticGrid}>
                 {(['mirror', 'prism', 'lens', 'material'] as Optic[]).map(
                   (item) => (
                     <button
                       key={item}
-                      aria-pressed={optic === item}
-                      onClick={() => {
-                        setOptic(item);
-                        setPrevious(null);
-                      }}
+                      onClick={() => addObject(item)}
+                      aria-label={`Add ${item}`}
+                      disabled={objects.length >= 8}
                     >
                       {item === 'mirror' ? (
-                        <Sparkles />
+                        <MirrorIcon />
                       ) : item === 'prism' ? (
-                        <Triangle />
+                        <PrismIcon />
                       ) : item === 'lens' ? (
-                        <Eye />
+                        <LensIcon />
                       ) : (
-                        <ShieldCheck />
+                        <MaterialSampleIcon />
                       )}
                       <span>{item}</span>
                     </button>
                   ),
                 )}
               </div>
-              <label>
-                <span>
-                  Rotation <strong>{angle}°</strong>
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="179"
-                  value={angle}
-                  onPointerDown={remember}
-                  onChange={(event) => setAngle(Number(event.target.value))}
-                />
-              </label>
-              <div className={styles.nudgeButtons}>
-                <button
-                  onClick={() => {
-                    remember();
-                    setAngle((value) => (value + 174) % 180);
-                  }}
-                >
-                  −5°
-                </button>
-                <button
-                  onClick={() => {
-                    remember();
-                    setAngle((value) => (value + 5) % 180);
-                  }}
-                >
-                  +5°
-                </button>
-              </div>
-              <span className={styles.eyebrow}>Move the optic</span>
-              <p className={styles.moveHint}>
-                Drag the purple grab zone on the stage, or use these arrows.
-              </p>
-              <div className={styles.movePad} aria-label="Move the optic">
-                {[
-                  ['←', -18, 0, 'Move left'],
-                  ['↑', 0, -18, 'Move up'],
-                  ['↓', 0, 18, 'Move down'],
-                  ['→', 18, 0, 'Move right'],
-                ].map(([symbol, dx, dy, label]) => (
-                  <button
-                    key={String(label)}
-                    aria-label={String(label)}
-                    onClick={() => {
-                      remember();
-                      setPosition((current) => ({
-                        x: Math.max(180, Math.min(620, current.x + Number(dx))),
-                        y: Math.max(70, Math.min(330, current.y + Number(dy))),
-                      }));
-                    }}
-                  >
-                    {symbol}
-                  </button>
-                ))}
-              </div>
+              {objects.length >= 8 && (
+                <p className={styles.moveHint}>
+                  The bench is full. Remove an optic to add another.
+                </p>
+              )}
               <span className={styles.eyebrow}>Light source</span>
               <div className={styles.choiceStrip}>
                 {(['white', 'red', 'green', 'blue'] as LightColor[]).map(
@@ -1439,21 +1749,47 @@ function OpticsWorkshop({
                   ),
                 )}
               </div>
-              {optic === 'material' && (
+              {selected?.optic === 'material' && (
                 <>
                   <span className={styles.eyebrow}>Material</span>
                   <div className={styles.choiceStrip}>
                     {MATERIALS.map((item) => (
                       <button
                         key={item.id}
-                        aria-pressed={material === item.id}
-                        onClick={() => setMaterial(item.id)}
+                        aria-pressed={selected.material === item.id}
+                        onClick={() => {
+                          remember();
+                          changeObject(selected.id, { material: item.id });
+                        }}
                       >
                         {item.label}
                       </button>
                     ))}
                   </div>
                 </>
+              )}
+              {selected && (
+                <div className={styles.selectedSummary}>
+                  <strong>Selected: {selected.optic}</strong>
+                  <span>
+                    {Math.round(selected.angle)}° ·{' '}
+                    {Math.round(selected.scale * 100)}%
+                  </span>
+                  <button
+                    onClick={() => {
+                      remember();
+                      setObjects((current) =>
+                        current.filter((item) => item.id !== selected.id),
+                      );
+                      const fallback = objects.find(
+                        (item) => item.id !== selected.id,
+                      );
+                      setSelectedId(fallback?.id ?? '');
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
               )}
             </CardContent>
           </Card>
@@ -1479,7 +1815,7 @@ function OpticsWorkshop({
           )}
           <SaveExperimentButton
             disabled={!beamOn}
-            saveKey={`${optic}-${sourceColor}-${angle}-${position.x}-${position.y}-${material}`}
+            saveKey={`${objects.map((item) => `${item.optic}-${item.angle}-${item.scale}-${Math.round(item.position.x)}-${Math.round(item.position.y)}`).join('_')}-${sourceColor}-${sourceAngle}`}
             experiment={{
               lab: 'light',
               title: `Optics Workshop: ${description.title}`,
@@ -1488,11 +1824,13 @@ function OpticsWorkshop({
                 'I changed the setup and observed the calculated ray path.',
               result: description.detail,
               details: {
-                Optic: optic,
+                Optics: objects.map((item) => item.optic).join(', '),
                 Light: sourceColor,
-                Angle: `${angle}°`,
-                Position: `${Math.round(position.x)}, ${Math.round(position.y)}`,
-                Material: optic === 'material' ? material : 'Not used',
+                'Source angle': `${Math.round(sourceAngle)}°`,
+                'Object count': String(objects.length),
+                Selected: selected
+                  ? `${selected.optic} at ${Math.round(selected.position.x)}, ${Math.round(selected.position.y)}; ${Math.round(selected.angle)}°; ${Math.round(selected.scale * 100)}% scale`
+                  : 'None',
               },
             }}
             className={styles.saveButton}
@@ -1503,7 +1841,573 @@ function OpticsWorkshop({
   );
 }
 
+function rotatePoint(point: Point, center: Point, angleDeg: number): Point {
+  const radians = (angleDeg * Math.PI) / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  return {
+    x: center.x + point.x * cosine - point.y * sine,
+    y: center.y + point.x * sine + point.y * cosine,
+  };
+}
+
+function workshopPrismPoints(object: WorkshopObject): Point[] {
+  return [
+    rotatePoint(
+      { x: -54 * object.scale, y: 52 * object.scale },
+      object.position,
+      object.angle,
+    ),
+    rotatePoint(
+      { x: 0, y: -62 * object.scale },
+      object.position,
+      object.angle,
+    ),
+    rotatePoint(
+      { x: 54 * object.scale, y: 52 * object.scale },
+      object.position,
+      object.angle,
+    ),
+  ];
+}
+
 function WorkshopStage({
+  objects,
+  selectedId,
+  color,
+  sourceAngle,
+  beamOn,
+  showNormal,
+  showAngles,
+  showLabels,
+  onSelect,
+  onInteractionStart,
+  onChangeObject,
+  onAddObject,
+  onSourceAngleChange,
+}: {
+  objects: WorkshopObject[];
+  selectedId: string;
+  color: LightColor;
+  sourceAngle: number;
+  beamOn: boolean;
+  showNormal: boolean;
+  showAngles: boolean;
+  showLabels: boolean;
+  onSelect: (id: string) => void;
+  onInteractionStart: () => void;
+  onChangeObject: (id: string, change: Partial<WorkshopObject>) => void;
+  onAddObject: (optic: Optic) => void;
+  onSourceAngleChange: (angle: number) => void;
+}) {
+  const activePointer = useRef<{
+    pointerId: number;
+    id: string;
+    mode: 'move' | 'rotate' | 'scale' | 'source';
+    offset: Point;
+  } | null>(null);
+  const source = WORKSHOP_SOURCE;
+  const sourceDirection = useMemo(
+    () => ({
+      x: Math.cos((sourceAngle * Math.PI) / 180),
+      y: Math.sin((sourceAngle * Math.PI) / 180),
+    }),
+    [sourceAngle],
+  );
+  const sceneObjects = useMemo<LightSceneObject[]>(
+    () =>
+      objects.reduce<LightSceneObject[]>((scene, object) => {
+        if (object.optic === 'mirror') {
+          scene.push({
+              kind: 'mirror' as const,
+              id: object.id,
+              center: object.position,
+              angleDeg: object.angle,
+              length: 112 * object.scale,
+          });
+        }
+        if (object.optic === 'prism') {
+          scene.push({
+              kind: 'prism' as const,
+              id: object.id,
+              points: workshopPrismPoints(object),
+              medium: 'glass' as const,
+          });
+        }
+        if (object.optic === 'lens') {
+          scene.push({
+            kind: 'lens',
+            id: object.id,
+            center: object.position,
+            angleDeg: object.angle + 90,
+            length: 136 * object.scale,
+            focalLength: 165,
+          });
+        }
+        if (object.optic === 'material') {
+          scene.push({
+            kind: 'material',
+            id: object.id,
+            center: object.position,
+            angleDeg: object.angle + 90,
+            length: 134 * object.scale,
+            material: object.material,
+          });
+        }
+        return scene;
+      }, []),
+    [objects],
+  );
+  const trace = traceLightScene({
+    source: { origin: source, direction: sourceDirection, color },
+    objects: sceneObjects,
+    bounds: { x: 24, y: 24, width: 712, height: 306 },
+    maxBounces: 12,
+    maxSplits: 1,
+    maxDistance: 4200,
+  });
+  const finishPointer = (pointerId: number) => {
+    if (activePointer.current?.pointerId === pointerId)
+      activePointer.current = null;
+  };
+  const beginPointer = (
+    event: React.PointerEvent<SVGElement>,
+    id: string,
+    mode: 'move' | 'rotate' | 'scale' | 'source',
+    center: Point,
+  ) => {
+    event.preventDefault();
+    const point = svgPointerPoint(event);
+    activePointer.current = {
+      pointerId: event.pointerId,
+      id,
+      mode,
+      offset: { x: point.x - center.x, y: point.y - center.y },
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (mode !== 'source') onInteractionStart();
+  };
+
+  return (
+    <div className={styles.stage}>
+      <svg
+        viewBox="0 0 760 400"
+        aria-label={`Open optics bench with ${objects.length} objects and ${trace.segments.length} calculated ray segments.`}
+        onPointerMove={(event) => {
+          const active = activePointer.current;
+          if (!active || active.pointerId !== event.pointerId) return;
+          const point = svgPointerPoint(event);
+          if (active.mode === 'source') {
+            onSourceAngleChange(
+              (Math.atan2(point.y - source.y, point.x - source.x) * 180) /
+                Math.PI,
+            );
+            return;
+          }
+          const object = objects.find((item) => item.id === active.id);
+          if (!object) return;
+          if (active.mode === 'move') {
+            onChangeObject(object.id, {
+              position: {
+                x: Math.max(
+                  155,
+                  Math.min(690, point.x - active.offset.x),
+                ),
+                y: Math.max(75, Math.min(285, point.y - active.offset.y)),
+              },
+            });
+            return;
+          }
+          if (active.mode === 'scale') {
+            const distance = Math.hypot(
+              point.x - object.position.x,
+              point.y - object.position.y,
+            );
+            onChangeObject(object.id, {
+              scale: Math.max(0.45, Math.min(1.35, distance / 112)),
+            });
+            return;
+          }
+          const raw =
+            (Math.atan2(
+              point.y - object.position.y,
+              point.x - object.position.x,
+            ) *
+              180) /
+              Math.PI +
+            90;
+          const period = object.optic === 'mirror' ? 180 : 360;
+          onChangeObject(object.id, {
+            angle: ((Math.round(raw) % period) + period) % period,
+          });
+        }}
+        onPointerUp={(event) => finishPointer(event.pointerId)}
+        onPointerCancel={(event) => finishPointer(event.pointerId)}
+      >
+        <defs>
+          <filter id="workshopBeamGlow">
+            <feGaussianBlur stdDeviation="4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        <rect width="760" height="400" rx="24" className={styles.stageRoom} />
+        <path d="M24 76H736M24 128H736M24 180H736M24 232H736M24 284H736M128 24V330M232 24V330M336 24V330M440 24V330M544 24V330M648 24V330" className={styles.benchGrid} />
+        {beamOn && (
+          <g filter="url(#workshopBeamGlow)">
+            {trace.segments.map((segment, index) => (
+              <line
+                key={`${segment.branchId}-${index}`}
+                x1={segment.from.x}
+                y1={segment.from.y}
+                x2={segment.to.x}
+                y2={segment.to.y}
+                className={styles.calculatedRay}
+                style={{
+                  stroke:
+                    segment.color === 'white' ? '#fff9ce' : segment.color,
+                  opacity: Math.max(0.3, segment.intensity),
+                }}
+              />
+            ))}
+            {trace.hits
+              .filter((hit) => hit.objectType !== 'bounds')
+              .map((hit, index) => (
+                <circle
+                  key={`${hit.branchId}-${hit.objectId}-${index}`}
+                  cx={hit.point.x}
+                  cy={hit.point.y}
+                  r="4"
+                  className={styles.rayContact}
+                />
+              ))}
+          </g>
+        )}
+        <g
+          className={styles.source}
+          tabIndex={0}
+          role="application"
+          aria-label={`Aim light source, currently ${Math.round(sourceAngle)} degrees. Use arrow keys or brackets to rotate.`}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft' || event.key === '[') {
+              event.preventDefault();
+              onSourceAngleChange(sourceAngle - (event.shiftKey ? 10 : 2));
+            }
+            if (event.key === 'ArrowRight' || event.key === ']') {
+              event.preventDefault();
+              onSourceAngleChange(sourceAngle + (event.shiftKey ? 10 : 2));
+            }
+          }}
+        >
+          <circle cx={source.x} cy={source.y} r="27" />
+          <LightSourceIcon x={source.x - 10} y={source.y - 10} size={20} />
+          <line
+            x1={source.x}
+            y1={source.y}
+            x2={source.x + sourceDirection.x * 58}
+            y2={source.y + sourceDirection.y * 58}
+            className={styles.handleStem}
+          />
+          <circle
+            cx={source.x + sourceDirection.x * 62}
+            cy={source.y + sourceDirection.y * 62}
+            r="54"
+            className={styles.rotationHitTarget}
+            onPointerDown={(event) =>
+              beginPointer(event, 'source', 'source', source)
+            }
+          />
+          <circle
+            cx={source.x + sourceDirection.x * 62}
+            cy={source.y + sourceDirection.y * 62}
+            r="8"
+            className={styles.sourceKnob}
+          />
+        </g>
+        {objects.map((object, objectIndex) => {
+          const selected = object.id === selectedId;
+          const radians = ((object.angle - 90) * Math.PI) / 180;
+          const rotateHandle = {
+            x:
+              object.position.x +
+              Math.cos(radians) * (66 * object.scale + 30),
+            y:
+              object.position.y +
+              Math.sin(radians) * (66 * object.scale + 30),
+          };
+          const scaleHandle = rotatePoint(
+            {
+              x: (112 * object.scale) / Math.SQRT2,
+              y: (112 * object.scale) / Math.SQRT2,
+            },
+            object.position,
+            object.angle,
+          );
+          const mirror: Mirror = {
+            id: object.id,
+            center: object.position,
+            angleDeg: object.angle,
+            length: 112 * object.scale,
+          };
+          const [a, b] = mirrorEndpoints(mirror);
+          const prismPoints = workshopPrismPoints(object);
+          return (
+            <g
+              key={object.id}
+              className={styles.draggable}
+              tabIndex={0}
+              role="application"
+              aria-label={`${object.optic} ${objectIndex + 1}, rotated ${Math.round(object.angle)} degrees and scaled to ${Math.round(object.scale * 100)} percent. Arrow keys move, bracket keys rotate, minus and plus keys resize.`}
+              onFocus={() => onSelect(object.id)}
+              onKeyDown={(event) => {
+                const move = event.shiftKey ? 16 : 6;
+                if (event.key.startsWith('Arrow')) {
+                  event.preventDefault();
+                  onInteractionStart();
+                  onChangeObject(object.id, {
+                    position: {
+                      x: Math.max(
+                        155,
+                        Math.min(
+                          690,
+                          object.position.x +
+                            (event.key === 'ArrowLeft'
+                              ? -move
+                              : event.key === 'ArrowRight'
+                                ? move
+                                : 0),
+                        ),
+                      ),
+                      y: Math.max(
+                        75,
+                        Math.min(
+                          285,
+                          object.position.y +
+                            (event.key === 'ArrowUp'
+                              ? -move
+                              : event.key === 'ArrowDown'
+                                ? move
+                                : 0),
+                        ),
+                      ),
+                    },
+                  });
+                }
+                if (event.key === '[' || event.key === ']') {
+                  event.preventDefault();
+                  onInteractionStart();
+                  const period = object.optic === 'mirror' ? 180 : 360;
+                  onChangeObject(object.id, {
+                    angle:
+                      (object.angle + (event.key === '[' ? -3 : 3) + period) %
+                      period,
+                  });
+                }
+                if (event.key === '-' || event.key === '=') {
+                  event.preventDefault();
+                  onInteractionStart();
+                  onChangeObject(object.id, {
+                    scale: Math.max(
+                      0.45,
+                      Math.min(
+                        1.35,
+                        object.scale + (event.key === '-' ? -0.05 : 0.05),
+                      ),
+                    ),
+                  });
+                }
+              }}
+            >
+              {selected && (
+                <circle
+                  cx={object.position.x}
+                  cy={object.position.y}
+                  r={62 * object.scale + 15}
+                  className={styles.selectedObjectRing}
+                />
+              )}
+              {object.optic === 'mirror' && (
+                <>
+                  <line
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    className={styles.mirrorBacking}
+                  />
+                  <line
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    className={styles.mirror}
+                  />
+                </>
+              )}
+              {object.optic === 'prism' && (
+                <polygon
+                  points={prismPoints.map((point) => `${point.x},${point.y}`).join(' ')}
+                  className={styles.prism}
+                />
+              )}
+              {object.optic === 'lens' && (
+                <path
+                  d="M0 -68 Q34 0 0 68 Q-34 0 0 -68"
+                  transform={`translate(${object.position.x} ${object.position.y}) rotate(${object.angle}) scale(${object.scale})`}
+                  className={styles.lens}
+                />
+              )}
+              {object.optic === 'material' && (
+                <rect
+                  x={-40 * object.scale}
+                  y={-67 * object.scale}
+                  width={80 * object.scale}
+                  height={134 * object.scale}
+                  rx="10"
+                  transform={`translate(${object.position.x} ${object.position.y}) rotate(${object.angle})`}
+                  className={`${styles.sample} ${styles[object.material.replace('-', '')]}`}
+                />
+              )}
+              <circle
+                cx={object.position.x}
+                cy={object.position.y}
+                r="54"
+                className={styles.objectMoveTarget}
+                onPointerDown={(event) => {
+                  onSelect(object.id);
+                  beginPointer(event, object.id, 'move', object.position);
+                }}
+              />
+              {selected && (
+                <>
+                  <line
+                    x1={object.position.x}
+                    y1={object.position.y}
+                    x2={rotateHandle.x}
+                    y2={rotateHandle.y}
+                    className={styles.handleStem}
+                  />
+                  <circle
+                    cx={rotateHandle.x}
+                    cy={rotateHandle.y}
+                    r="54"
+                    className={styles.rotationHitTarget}
+                    onPointerDown={(event) =>
+                      beginPointer(
+                        event,
+                        object.id,
+                        'rotate',
+                        object.position,
+                      )
+                    }
+                  />
+                  <circle
+                    cx={rotateHandle.x}
+                    cy={rotateHandle.y}
+                    r="9"
+                    className={styles.rotationKnob}
+                  />
+                  <line
+                    x1={object.position.x}
+                    y1={object.position.y}
+                    x2={scaleHandle.x}
+                    y2={scaleHandle.y}
+                    className={styles.scaleStem}
+                  />
+                  <circle
+                    cx={scaleHandle.x}
+                    cy={scaleHandle.y}
+                    r="54"
+                    className={styles.scaleHitTarget}
+                    onPointerDown={(event) =>
+                      beginPointer(
+                        event,
+                        object.id,
+                        'scale',
+                        object.position,
+                      )
+                    }
+                  />
+                  <rect
+                    x={scaleHandle.x - 8}
+                    y={scaleHandle.y - 8}
+                    width="16"
+                    height="16"
+                    rx="4"
+                    className={styles.scaleKnob}
+                  />
+                </>
+              )}
+              {showNormal && object.optic === 'mirror' && (
+                <line
+                  x1={object.position.x - Math.sin((object.angle * Math.PI) / 180) * 82}
+                  y1={object.position.y + Math.cos((object.angle * Math.PI) / 180) * 82}
+                  x2={object.position.x + Math.sin((object.angle * Math.PI) / 180) * 82}
+                  y2={object.position.y - Math.cos((object.angle * Math.PI) / 180) * 82}
+                  className={styles.normal}
+                />
+              )}
+              {showAngles && selected && (
+                <text x={object.position.x + 34} y={object.position.y - 77} className={styles.angleText}>
+                  {Math.round(object.angle)}°
+                </text>
+              )}
+              {showLabels && (
+                <text
+                  x={object.position.x}
+                  y={object.position.y + 72 * object.scale + 18}
+                >
+                  {object.optic} {objectIndex + 1}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        <g className={styles.stageDock}>
+          <rect x="18" y="340" width="724" height="48" rx="16" />
+          <text x="76" y="369">ADD</text>
+          {(['mirror', 'prism', 'lens', 'material'] as Optic[]).map(
+            (optic, index) => {
+              const x = 146 + index * 132;
+              return (
+                <g
+                  key={optic}
+                  tabIndex={0}
+                  role="application"
+                  aria-label={`Add ${optic} to the stage`}
+                  className={styles.dockButton}
+                  onClick={() => onAddObject(optic)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onAddObject(optic);
+                    }
+                  }}
+                >
+                  <rect x={x - 48} y="346" width="112" height="36" rx="11" />
+                  {optic === 'mirror' ? (
+                    <MirrorIcon x={x - 34} y="355" size={17} />
+                  ) : optic === 'prism' ? (
+                    <PrismIcon x={x - 34} y="355" size={17} />
+                  ) : optic === 'lens' ? (
+                    <LensIcon x={x - 34} y="355" size={17} />
+                  ) : (
+                    <MaterialSampleIcon x={x - 34} y="355" size={17} />
+                  )}
+                  <text x={x + 20} y="369">{optic}</text>
+                </g>
+              );
+            },
+          )}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
+export function LegacyWorkshopStage({
   optic,
   color,
   angle,
@@ -1583,7 +2487,7 @@ function WorkshopStage({
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
           <circle cx="65" cy="220" r="25" />
-          <SunMedium x="53" y="208" />
+          <LightSourceIcon x="53" y="208" size={24} />
           {showLabels && (
             <text x="65" y="265">
               source

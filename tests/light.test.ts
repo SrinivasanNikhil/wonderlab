@@ -11,6 +11,7 @@ import {
   reflect,
   refractedAngle,
   targetReached,
+  traceLightScene,
   traceReflections,
 } from '../lib/light.ts';
 
@@ -139,4 +140,201 @@ void test('material descriptions preserve the three learning categories', () => 
   assert.equal(describeMaterial('clear-glass').term, 'Transparent');
   assert.equal(describeMaterial('frosted-glass').term, 'Translucent');
   assert.equal(describeMaterial('cardboard').term, 'Opaque');
+});
+
+void test('scene tracing chooses the closest mirror independent of object order', () => {
+  const near = {
+    kind: 'mirror' as const,
+    id: 'near',
+    center: { x: 5, y: 5 },
+    angleDeg: 90,
+    length: 8,
+  };
+  const far = {
+    kind: 'mirror' as const,
+    id: 'far',
+    center: { x: 8, y: 5 },
+    angleDeg: 90,
+    length: 8,
+  };
+  const options = {
+    source: { origin: { x: 1, y: 5 }, direction: { x: 1, y: 0 } },
+    bounds: { x: 0, y: 0, width: 10, height: 10 },
+  };
+
+  const forward = traceLightScene({ ...options, objects: [near, far] });
+  const reverse = traceLightScene({ ...options, objects: [far, near] });
+
+  assert.equal(forward.hits[0]?.objectId, 'near');
+  assert.equal(forward.hits[0]?.interaction, 'reflection');
+  assert.deepEqual(forward, reverse);
+  assert.deepEqual(forward.segments[0]?.to, { x: 5, y: 5 });
+  assert.ok(Math.abs((forward.segments[1]?.to.x ?? 1) - 0) < 1e-10);
+  assert.ok(Math.abs((forward.segments[1]?.to.y ?? 0) - 5) < 1e-10);
+  assert.equal(forward.terminations[0]?.reason, 'bounds');
+});
+
+void test('white light splits by wavelength and exits a prism before reaching bounds', () => {
+  const result = traceLightScene({
+    source: {
+      origin: { x: 1, y: 4 },
+      direction: { x: 1, y: 0.2 },
+      color: 'white',
+    },
+    objects: [
+      {
+        kind: 'prism',
+        id: 'glass-block',
+        medium: 'glass',
+        points: [
+          { x: 3, y: 2 },
+          { x: 7, y: 2 },
+          { x: 7, y: 8 },
+          { x: 3, y: 8 },
+        ],
+      },
+    ],
+    bounds: { x: 0, y: 0, width: 10, height: 10 },
+  });
+
+  assert.deepEqual(
+    result.hits.slice(0, 3).map(({ color, objectId }) => ({ color, objectId })),
+    [
+      { color: 'red', objectId: 'glass-block' },
+      { color: 'green', objectId: 'glass-block' },
+      { color: 'blue', objectId: 'glass-block' },
+    ],
+  );
+  for (const color of ['red', 'green', 'blue'] as const) {
+    const prismHits = result.hits.filter(
+      (hit) => hit.color === color && hit.objectId === 'glass-block',
+    );
+    assert.equal(prismHits.length, 2);
+    assert.deepEqual(
+      prismHits.map((hit) => hit.transition),
+      ['entry', 'exit'],
+    );
+    assert.equal(
+      result.terminations.find((termination) => termination.color === color)
+        ?.reason,
+      'bounds',
+    );
+  }
+  const redEnd = result.terminations.find(
+    ({ color }) => color === 'red',
+  )!.point;
+  const blueEnd = result.terminations.find(
+    ({ color }) => color === 'blue',
+  )!.point;
+  assert.ok(Math.abs(redEnd.y - blueEnd.y) > 1e-3);
+  assert.equal(
+    result.segments.filter((segment) => segment.color === 'white').length,
+    1,
+  );
+  assert.ok(result.segments.some((segment) => segment.medium === 'glass'));
+});
+
+void test('scene tracing enforces interaction and distance limits', () => {
+  const mirror = {
+    kind: 'mirror' as const,
+    id: 'mirror',
+    center: { x: 5, y: 5 },
+    angleDeg: 90,
+    length: 8,
+  };
+  const limitedBounces = traceLightScene({
+    source: { origin: { x: 1, y: 5 }, direction: { x: 1, y: 0 } },
+    objects: [mirror],
+    bounds: { x: 0, y: 0, width: 10, height: 10 },
+    maxBounces: 0,
+  });
+  assert.equal(limitedBounces.terminations[0]?.reason, 'max-bounces');
+
+  const limitedDistance = traceLightScene({
+    source: { origin: { x: 1, y: 5 }, direction: { x: 1, y: 0 } },
+    objects: [],
+    bounds: { x: 0, y: 0, width: 10, height: 10 },
+    maxDistance: 3,
+  });
+  assert.equal(limitedDistance.terminations[0]?.reason, 'max-distance');
+  assert.deepEqual(limitedDistance.segments[0]?.to, { x: 4, y: 5 });
+});
+
+void test('a thin converging lens redirects a collimated ray toward its focal point', () => {
+  const result = traceLightScene({
+    source: { origin: { x: 1, y: 3 }, direction: { x: 1, y: 0 } },
+    objects: [
+      {
+        kind: 'lens',
+        id: 'lens',
+        center: { x: 5, y: 5 },
+        angleDeg: 90,
+        length: 8,
+        focalLength: 3,
+      },
+    ],
+    bounds: { x: 0, y: 0, width: 10, height: 10 },
+  });
+
+  const lensHit = result.hits.find(({ objectId }) => objectId === 'lens')!;
+  assert.equal(lensHit.interaction, 'focusing');
+  assert.deepEqual(lensHit.point, { x: 5, y: 3 });
+  const outgoing = lensHit.outgoingDirection!;
+  const toFocus = { x: 8 - lensHit.point.x, y: 5 - lensHit.point.y };
+  assert.ok(Math.abs(outgoing.x * toFocus.y - outgoing.y * toFocus.x) < 1e-10);
+  assert.ok(outgoing.x > 0 && outgoing.y > 0);
+});
+
+void test('workshop materials transmit, scatter deterministically, and absorb', () => {
+  const objects = [
+    {
+      kind: 'material' as const,
+      id: 'clear',
+      center: { x: 3, y: 5 },
+      angleDeg: 90,
+      length: 20,
+      material: 'clear-glass' as const,
+    },
+    {
+      kind: 'material' as const,
+      id: 'frosted',
+      center: { x: 5, y: 5 },
+      angleDeg: 90,
+      length: 20,
+      material: 'frosted-glass' as const,
+    },
+    {
+      kind: 'material' as const,
+      id: 'cardboard',
+      center: { x: 8, y: 5 },
+      angleDeg: 90,
+      length: 20,
+      material: 'cardboard' as const,
+    },
+  ];
+  const options = {
+    source: { origin: { x: 1, y: 5 }, direction: { x: 1, y: 0 } },
+    objects,
+    bounds: { x: 0, y: 0, width: 10, height: 10 },
+  };
+  const result = traceLightScene(options);
+
+  assert.deepEqual(
+    result.hits.map(({ objectId, interaction }) => ({ objectId, interaction })),
+    [
+      { objectId: 'clear', interaction: 'transmission' },
+      { objectId: 'frosted', interaction: 'scatter' },
+      { objectId: 'cardboard', interaction: 'absorption' },
+    ],
+  );
+  assert.equal(result.segments[1]?.intensity, 0.92);
+  assert.ok(
+    Math.abs((result.segments[2]?.intensity ?? 0) - 0.92 * 0.42) < 1e-12,
+  );
+  const scattered = result.hits[1]?.outgoingDirection;
+  assert.ok(scattered);
+  assert.ok(scattered.x > Math.cos((13 * Math.PI) / 180));
+  assert.ok(Math.abs(scattered.y) > 0.05);
+  assert.equal(result.terminations[0]?.reason, 'absorbed');
+  assert.deepEqual(result, traceLightScene(options));
 });
