@@ -1,7 +1,7 @@
 'use client';
 import { Replay, ReplayGuide, useSetup, useOriginal } from './replay';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Atom,
   BookOpen,
@@ -224,7 +224,7 @@ function Activity() {
     restored?.prismPosition ?? { x: 500, y: 210 },
   );
   const [showLabels, setShowLabels] = useState(true);
-  const [wide, setWide] = useState(false);
+  const [wide, setWide] = useState(true);
   const [showPaths, setShowPaths] = useState(true);
   const mission = MISSIONS[missionIndex];
 
@@ -670,6 +670,40 @@ function LightHeader() {
   );
 }
 
+// Screen markers keep their size as the scene grows. Ray geometry and hit areas
+// remain in the simulation's original 760-unit coordinate system.
+function LightStage({ children }: { children: React.ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = frame.current;
+    const svg = el?.querySelector('svg');
+    if (!el || !svg) return;
+    const resize = () => {
+      const width = svg.getBoundingClientRect().width;
+      if (!width) return;
+      const pixels =
+        window.innerWidth <= 700 ? 16 : window.innerWidth <= 1024 ? 23 : 28;
+      el.style.setProperty(
+        '--marker-scale',
+        String((pixels * 760) / (38 * width)),
+      );
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(svg);
+    window.addEventListener('resize', resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', resize);
+    };
+  }, []);
+  return (
+    <div ref={frame} className={styles.stage}>
+      {children}
+    </div>
+  );
+}
+
 function FineControl({
   label,
   value,
@@ -893,7 +927,7 @@ function MirrorStage({
   );
   const targetIsHit = beamOn && trace.success;
   return (
-    <div className={styles.stage}>
+    <LightStage>
       <svg
         viewBox="0 0 760 400"
         aria-label={
@@ -937,13 +971,15 @@ function MirrorStage({
         ))}
         <g className={styles.source}>
           <circle cx={scene.source.x} cy={scene.source.y} r="19" />
-          <LightSourceIcon
-            x={scene.source.x - 9}
-            y={scene.source.y - 9}
-            size={18}
-          />
+          <g className={styles.markerIcon}>
+            <LightSourceIcon
+              x={scene.source.x - 9}
+              y={scene.source.y - 9}
+              size={18}
+            />
+          </g>
           {showLabels && (
-            <text x={scene.source.x} y={scene.source.y + 44}>
+            <text x={scene.source.x} y={scene.source.y + 32}>
               Flashlight
             </text>
           )}
@@ -1073,15 +1109,23 @@ function MirrorStage({
             </g>
           );
         })}
+        <circle
+          cx={scene.target.x}
+          cy={scene.target.y}
+          r="27"
+          className={styles.targetZone}
+        />
         <g className={targetIsHit ? styles.targetHit : styles.target}>
-          <circle cx={scene.target.x} cy={scene.target.y} r="27" />
-          <ScreenTargetIcon
-            x={scene.target.x - 10}
-            y={scene.target.y - 10}
-            size={20}
-          />
+          <circle cx={scene.target.x} cy={scene.target.y} r="21" />
+          <g className={styles.markerIcon}>
+            <ScreenTargetIcon
+              x={scene.target.x - 10}
+              y={scene.target.y - 10}
+              size={20}
+            />
+          </g>
           {showLabels && (
-            <text x={scene.target.x} y={scene.target.y + 48}>
+            <text x={scene.target.x} y={scene.target.y + 36}>
               {mission === 'periscope' ? 'eye' : 'target'}
             </text>
           )}
@@ -1100,7 +1144,7 @@ function MirrorStage({
           </g>
         )}
       </svg>
-    </div>
+    </LightStage>
   );
 }
 
@@ -1162,15 +1206,17 @@ function ShadowStage({
   } = shadowGeometry(position);
   const objectX = x - 15;
   return (
-    <div className={styles.stage}>
+    <LightStage>
       <svg
         viewBox="0 0 760 400"
         aria-label="A flashlight, toy, screen and changing shadow"
       >
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
-          <circle cx="70" cy="200" r="25" />
-          <SunMedium x="58" y="188" />
+          <circle cx="70" cy="200" r="19" />
+          <g className={styles.markerIcon}>
+            <SunMedium x="58" y="188" />
+          </g>
         </g>
         {beamOn && (
           <g>
@@ -1314,7 +1360,7 @@ function ShadowStage({
           </>
         )}
       </svg>
-    </div>
+    </LightStage>
   );
 }
 
@@ -1331,15 +1377,17 @@ function MaterialStage({
 }) {
   const outcome = describeMaterial(material);
   return (
-    <div className={styles.stage}>
+    <LightStage>
       <svg
         viewBox="0 0 760 400"
         aria-label={`${outcome.term} material: ${outcome.summary}`}
       >
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
-          <circle cx="80" cy="200" r="25" />
-          <SunMedium x="68" y="188" />
+          <circle cx="80" cy="200" r="19" />
+          <g className={styles.markerIcon}>
+            <SunMedium x="68" y="188" />
+          </g>
         </g>
         <rect
           x="340"
@@ -1422,7 +1470,7 @@ function MaterialStage({
           })}
         </g>
       </svg>
-    </div>
+    </LightStage>
   );
 }
 
@@ -1453,7 +1501,7 @@ function PrismStage({
   };
 
   return (
-    <div className={styles.stage}>
+    <LightStage>
       <svg
         viewBox="0 0 760 400"
         aria-label={
@@ -1469,7 +1517,9 @@ function PrismStage({
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
           <circle cx="70" cy="210" r="19" />
-          <LightSourceIcon x="61" y="201" size={18} />
+          <g className={styles.markerIcon}>
+            <LightSourceIcon x="61" y="201" size={18} />
+          </g>
         </g>
         <g
           className={styles.guidedOptic}
@@ -1658,7 +1708,7 @@ function PrismStage({
           </>
         )}
       </svg>
-    </div>
+    </LightStage>
   );
 }
 
@@ -1670,30 +1720,34 @@ function VisionStage({
   showLabels: boolean;
 }) {
   return (
-    <div className={styles.stage}>
+    <LightStage>
       <svg
         viewBox="0 0 760 400"
         aria-label="Light traveling from a lamp to a toy and then into an eye"
       >
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
-        <g className={styles.source}>
-          <circle cx="90" cy="105" r="21" />
-          <Lightbulb x="80" y="95" size={20} />
-        </g>
-        <g className={styles.toy}>
-          <circle cx="370" cy="230" r="42" />
-          <Sparkles x="358" y="218" size={24} />
-        </g>
-        <g className={styles.eye}>
-          <ellipse cx="665" cy="115" rx="47" ry="28" />
-          <circle cx="665" cy="115" r="12" />
-        </g>
         {beamOn && (
           <g className={styles.beam}>
-            <line x1="110" y1="120" x2="350" y2="212" />
-            <line x1="390" y1="210" x2="620" y2="125" />
+            <line x1="90" y1="105" x2="370" y2="230" />
+            <line x1="370" y1="230" x2="665" y2="115" />
           </g>
         )}
+        <g className={styles.source}>
+          <circle cx="90" cy="105" r="21" />
+          <g className={styles.markerIcon}>
+            <Lightbulb x="80" y="95" size={20} />
+          </g>
+        </g>
+        <g className={styles.toy}>
+          <circle cx="370" cy="230" r="24" />
+          <g className={styles.markerIcon}>
+            <Sparkles x="358" y="218" size={24} />
+          </g>
+        </g>
+        <g className={styles.eye}>
+          <ellipse cx="665" cy="115" rx="28" ry="17" />
+          <circle cx="665" cy="115" r="8" />
+        </g>
         {showLabels && (
           <>
             <text x="90" y="158">
@@ -1708,7 +1762,7 @@ function VisionStage({
           </>
         )}
       </svg>
-    </div>
+    </LightStage>
   );
 }
 
@@ -1849,7 +1903,7 @@ function OpticsWorkshop({
   setShowLabels: (value: boolean) => void;
 }) {
   const restored = useSetup('optics');
-  const [wide, setWide] = useState(false);
+  const [wide, setWide] = useState(true);
   const [sourceColor, setSourceColor] = useState<LightColor>(
     restored?.sourceColor ?? 'white',
   );
@@ -1871,7 +1925,7 @@ function OpticsWorkshop({
         optic: 'mirror',
         position: { x: 385, y: 205 },
         angle: 38,
-        scale: 0.64,
+        scale: 0.45,
         material: 'clear-glass',
       },
     ],
@@ -2023,7 +2077,7 @@ function OpticsWorkshop({
         optic,
         position,
         angle: optic === 'mirror' ? 45 : 0,
-        scale: 0.6,
+        scale: 0.45,
         material: 'clear-glass',
       },
     ]);
@@ -2045,7 +2099,7 @@ function OpticsWorkshop({
         optic: 'mirror',
         position: { x: 385, y: 205 },
         angle: 38,
-        scale: 0.64,
+        scale: 0.45,
         material: 'clear-glass',
       },
     ]);
@@ -2467,7 +2521,7 @@ function WorkshopStage({
   };
 
   return (
-    <div className={styles.stage}>
+    <LightStage>
       <svg
         viewBox="0 0 760 400"
         aria-label={`Open optics bench with ${objects.length} objects and ${trace.segments.length} calculated ray segments.`}
@@ -2583,7 +2637,9 @@ function WorkshopStage({
           }}
         >
           <circle cx={source.x} cy={source.y} r="19" />
-          <LightSourceIcon x={source.x - 10} y={source.y - 10} size={20} />
+          <g className={styles.markerIcon}>
+            <LightSourceIcon x={source.x - 10} y={source.y - 10} size={20} />
+          </g>
           <line
             x1={source.x}
             y1={source.y}
@@ -2874,15 +2930,17 @@ function WorkshopStage({
                   }}
                 >
                   <rect x={x - 48} y="346" width="112" height="36" rx="11" />
-                  {optic === 'mirror' ? (
-                    <MirrorIcon x={x - 34} y="355" size={17} />
-                  ) : optic === 'prism' ? (
-                    <PrismIcon x={x - 34} y="355" size={17} />
-                  ) : optic === 'lens' ? (
-                    <LensIcon x={x - 34} y="355" size={17} />
-                  ) : (
-                    <MaterialSampleIcon x={x - 34} y="355" size={17} />
-                  )}
+                  <g className={styles.markerIcon}>
+                    {optic === 'mirror' ? (
+                      <MirrorIcon x={x - 34} y="355" size={15} />
+                    ) : optic === 'prism' ? (
+                      <PrismIcon x={x - 34} y="355" size={15} />
+                    ) : optic === 'lens' ? (
+                      <LensIcon x={x - 34} y="355" size={15} />
+                    ) : (
+                      <MaterialSampleIcon x={x - 34} y="355" size={15} />
+                    )}
+                  </g>
                   <text x={x + 20} y="369">
                     {optic}
                   </text>
@@ -2892,7 +2950,7 @@ function WorkshopStage({
           )}
         </g>
       </svg>
-    </div>
+    </LightStage>
   );
 }
 
@@ -2955,7 +3013,7 @@ export function LegacyWorkshopStage({
     });
   };
   return (
-    <div className={styles.stage}>
+    <LightStage>
       <svg
         viewBox="0 0 760 400"
         aria-label={workshopDescription(optic, color, material, angle).detail}
@@ -2976,7 +3034,9 @@ export function LegacyWorkshopStage({
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
           <circle cx="65" cy="220" r="25" />
-          <LightSourceIcon x="53" y="208" size={24} />
+          <g className={styles.markerIcon}>
+            <LightSourceIcon x="53" y="208" size={24} />
+          </g>
           {showLabels && (
             <text x="65" y="265">
               source
@@ -3181,7 +3241,7 @@ export function LegacyWorkshopStage({
           </text>
         )}
       </svg>
-    </div>
+    </LightStage>
   );
 }
 

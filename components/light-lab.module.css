@@ -1328,3 +1328,63 @@
     font-size: 17px;
   }
 }
+
+/* Keep decorative markers compact without shrinking transparent drag surfaces. */
+.stage :is(.source, .target, .targetHit, .toy) > circle:first-child,
+.stage :is(.eye, .rotationKnob, .mirrorHandle, .sourceKnob, .scaleKnob),
+.stage .markerIcon {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(var(--marker-scale, 0.5));
+}
+.stage .targetZone {
+  fill: none;
+  stroke: #92c7ed70;
+  stroke-dasharray: 4 5;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.stage
+  :is(
+    .mirror,
+    .mirrorBacking,
+    .rotationGuide,
+    .handleStem,
+    .beam line,
+    .beamLine,
+    .spectrumRay,
+    .whiteBeam
+  ) {
+  vector-effect: non-scaling-stroke;
+}
+.stage .mirror {
+  stroke-width: 5px;
+}
+.stage .mirrorBacking {
+  stroke-width: 9px;
+}
+.stage :is(.rotationGuide, .handleStem) {
+  stroke-width: 1.5px;
+}
+.stage :is(.beam line, .beamLine, .spectrumRay, .whiteBeam) {
+  stroke-width: 3px;
+}
+.heroMark svg {
+  width: 24px;
+  height: 24px;
+}
+.heroMark span {
+  width: 54px;
+}
+@media (max-width: 700px) {
+  .stage .mirror {
+    stroke-width: 3px;
+  }
+  .stage .mirrorBacking {
+    stroke-width: 5px;
+  }
+  .stage :is(.beam line, .beamLine, .spectrumRay, .whiteBeam) {
+    stroke-width: 2px;
+  }
+}
