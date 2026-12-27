@@ -1,4 +1,5 @@
 'use client';
+import { switchLabTab } from './lab-keys';
 import { LiveStage } from './live-stage';
 import { Replay, ReplayGuide, useSetup } from './replay';
 
@@ -129,10 +130,15 @@ function Activity() {
         <div
           className="ecosystem-mode-switcher"
           role="tablist"
+          tabIndex={-1}
+          onKeyDown={switchLabTab}
           aria-label="Ecosystem lab difficulty"
         >
           <button
             role="tab"
+            tabIndex={mode === 'starter' ? 0 : -1}
+            id="starter-tab"
+            aria-controls="starter-panel"
             aria-selected={mode === 'starter'}
             className={mode === 'starter' ? 'active' : ''}
             onClick={() => setMode('starter')}
@@ -146,6 +152,9 @@ function Activity() {
           </button>
           <button
             role="tab"
+            tabIndex={mode === 'expanded' ? 0 : -1}
+            id="expanded-tab"
+            aria-controls="expanded-panel"
             aria-selected={mode === 'expanded'}
             className={mode === 'expanded' ? 'active expanded' : ''}
             onClick={() => setMode('expanded')}
@@ -160,7 +169,22 @@ function Activity() {
             <Badge>Expanded</Badge>
           </button>
         </div>
-        {mode === 'starter' ? <StarterEcosystem /> : <ExpandedEcosystem />}
+        <div
+          role="tabpanel"
+          id="starter-panel"
+          aria-labelledby="starter-tab"
+          hidden={mode !== 'starter'}
+        >
+          <StarterEcosystem />
+        </div>
+        <div
+          role="tabpanel"
+          id="expanded-panel"
+          aria-labelledby="expanded-tab"
+          hidden={mode !== 'expanded'}
+        >
+          <ExpandedEcosystem active={mode === 'expanded'} />
+        </div>
         <ModelBoundary />
       </div>
     </main>
@@ -276,10 +300,10 @@ function StarterEcosystem() {
             <EcosystemStage selected={selected} populations={null} />
           </LiveStage>
           <div className="food-paths">
-            <p role="status">
+            <output>
               {assessment.links.length} feeding links · {selected.length}/8
               spots filled
-            </p>
+            </output>
             {assessment.links.length ? (
               assessment.links.map((link) => (
                 <span key={`${link.from}-${link.to}`}>
@@ -345,12 +369,12 @@ function StarterEcosystem() {
                 })}
               </div>
               {selected.length === 8 && (
-                <p role="status" className="px-4 text-sm text-amber-200">
+                <output className="px-4 text-sm text-amber-200">
                   All spots taken. Tap a chosen organism to make room.
-                </p>
+                </output>
               )}
               <div className="web-progress">
-                <span role="status">
+                <span>
                   {selected.length}/8 chosen · {assessment.links.length} feeding
                   links
                 </span>
@@ -462,7 +486,7 @@ function StarterEcosystem() {
   );
 }
 
-function ExpandedEcosystem() {
+function ExpandedEcosystem({ active }: { active: boolean }) {
   const restored = useSetup('seasons');
   const [populations, setPopulations] = useState<Populations>(
     restored?.populations ?? {
@@ -496,6 +520,9 @@ function ExpandedEcosystem() {
   };
   const insight = ecosystemInsights(populations);
   const [streak, setStreak] = useState(0);
+  // Keep the experiment state, but mount the sliders only when they can
+  // measure a visible track and expose their keyboard inputs.
+  if (!active) return null;
   const forecast = simulateSeasons(populations, environment, runLength);
   const projected = forecast[forecast.length - 1];
   const watch = speciesById(focus)?.name;
@@ -632,7 +659,11 @@ function ExpandedEcosystem() {
           </Button>
           <div className="season-runner">
             <span>Run for</span>
-            <div className="season-options" aria-label="Number of seasons">
+            <fieldset
+              className="season-options"
+
+              aria-label="Number of seasons"
+            >
               {([1, 3, 5] as RunLength[]).map((length) => (
                 <button
                   key={length}
@@ -646,7 +677,7 @@ function ExpandedEcosystem() {
                   {length}
                 </button>
               ))}
-            </div>
+            </fieldset>
           </div>
           <Button onClick={runExperiment}>
             <Play /> Run {runLength} {runLength === 1 ? 'season' : 'seasons'}
@@ -699,7 +730,7 @@ function ExpandedEcosystem() {
         </CardContent>
       </Card>
       <div className="quest-strip">
-        <div role="status">
+        <div aria-live="polite" aria-atomic="true">
           <strong>
             {streak === 3
               ? 'Meadow keeper · Mission complete!'
@@ -756,11 +787,14 @@ function ExpandedEcosystem() {
               <p>This group is gone. Use the plus button to reintroduce it.</p>
             )}
           </div>
-          <p className="px-4 py-2 text-sm text-emerald-100" role="status">
+          <output
+            aria-live={lastExperiment ? 'polite' : 'off'}
+            className="px-4 py-2 text-sm text-emerald-100"
+          >
             {lastExperiment
               ? lastExperiment.result
               : `Watching ${speciesById(focus)?.name} · ${populations[focus]} now. Run to see the next ${runLength === 1 ? 'season' : runLength + ' seasons'}.`}
-          </p>
+          </output>
           <div className={`ecosystem-insight ${insight.tone}`}>
             <span>
               {insight.tone === 'healthy' ? <CheckCircle2 /> : <Lightbulb />}
@@ -799,6 +833,7 @@ function ExpandedEcosystem() {
                       })
                     }
                     aria-label="Rainfall"
+                    aria-valuetext={environment.rainfall + ' out of 100'}
                   />
                 }
               />
@@ -819,6 +854,7 @@ function ExpandedEcosystem() {
                       })
                     }
                     aria-label="Temperature"
+                    aria-valuetext={environment.temperature + ' out of 100'}
                   />
                 }
               />
@@ -839,6 +875,7 @@ function ExpandedEcosystem() {
                       })
                     }
                     aria-label="Habitat quality"
+                    aria-valuetext={environment.habitat + ' out of 100'}
                   />
                 }
               />
@@ -928,7 +965,14 @@ function ExpandedEcosystem() {
                       >
                         <Minus />
                       </button>
-                      <b>{populations[species.id]}</b>
+                      <b>
+                        <output aria-live="polite">
+                          <span className="sr-only">
+                            {species.name} population{' '}
+                          </span>
+                          {populations[species.id]}
+                        </output>
+                      </b>
                       <button
                         disabled={populations[species.id] >= 180}
                         aria-label={`Add five ${species.name}`}
@@ -982,9 +1026,7 @@ function ExpandedEcosystem() {
                 <Button className="mt-3 w-full" onClick={runExperiment}>
                   Run {runLength} {runLength === 1 ? 'season' : 'seasons'}
                 </Button>
-                {lastExperiment && (
-                  <small role="status">{lastExperiment.result}</small>
-                )}
+                {lastExperiment && <small>{lastExperiment.result}</small>}
                 {verdict && <small>{verdict}</small>}
                 {lastExperiment && (
                   <SaveExperimentButton
@@ -1223,9 +1265,8 @@ function MeadowWeather({ environment }: { environment: Environment }) {
       className="meadow-weather"
       viewBox="0 0 400 108"
       preserveAspectRatio="none"
-      role="img"
-      aria-label={`Rain ${rainfall}, temperature ${temperature}, habitat ${habitat}, all on a scale of 100`}
     >
+      <title>{`Rain ${rainfall}, temperature ${temperature}, habitat ${habitat}, all out of 100`}</title>
       <rect
         width="400"
         height="108"

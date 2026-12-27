@@ -1,4 +1,5 @@
 'use client';
+import { switchLabTab } from './lab-keys';
 import { LiveStage } from './live-stage';
 import { Replay, ReplayGuide, useSetup } from './replay';
 
@@ -324,11 +325,14 @@ function LabModeSwitcher({
     <div
       className="lab-mode-switcher"
       role="tablist"
+      tabIndex={-1}
+      onKeyDown={switchLabTab}
       aria-label="Chemistry lab difficulty"
     >
       <button
         id="starter-tab"
         role="tab"
+        tabIndex={activeMode === 'starter' ? 0 : -1}
         aria-selected={activeMode === 'starter'}
         aria-controls="starter-panel"
         className={activeMode === 'starter' ? 'active' : ''}
@@ -344,6 +348,7 @@ function LabModeSwitcher({
       <button
         id="expanded-tab"
         role="tab"
+        tabIndex={activeMode === 'expanded' ? 0 : -1}
         aria-selected={activeMode === 'expanded'}
         aria-controls="expanded-panel"
         className={activeMode === 'expanded' ? 'active expanded' : ''}
@@ -552,7 +557,7 @@ function Workbench({
       />
       {mission && (
         <div className="quest-strip">
-          <div role="status">
+          <div aria-live="polite" aria-atomic="true">
             <strong>
               {solved ? 'Quest solved · ' + mission.answer : mission.title}
             </strong>
@@ -614,7 +619,7 @@ function Workbench({
               View tray · {symbols.join(' + ')}
             </button>
           )}
-          <div role="status" className="tray-guide">
+          <output className="tray-guide">
             <strong>
               {symbols.length} / {maximum} selected ·{' '}
               {symbols
@@ -629,7 +634,7 @@ function Workbench({
               : mode === 'starter'
                 ? 'Tap a selected tile again to remove it.'
                 : 'Tap again to add atoms, up to six per element.'}
-          </div>
+          </output>
           <div className="picker-heading">
             <div>
               <p>1 · Choose elements</p>
@@ -685,7 +690,10 @@ function Workbench({
               <p className="table-hint">
                 Scroll sideways to find more elements.
               </p>
-              <div
+              <a className="skip-table" href={'#' + mode + '-tray'}>
+                Skip the periodic table and go to the tray
+              </a>
+              <section
                 className="periodic-scroll"
                 aria-label="Scrollable full periodic table"
               >
@@ -695,7 +703,7 @@ function Workbench({
                   guiding={mode === 'starter' && symbols.length === 1}
                   onSelect={select}
                 />
-              </div>
+              </section>
             </>
           )}
           <div className="element-inspector">
@@ -727,7 +735,12 @@ function Workbench({
             )}
           </div>
         </Card>
-        <div className="chemistry-side-stack" ref={trayRef} tabIndex={-1}>
+        <div
+          className="chemistry-side-stack"
+          id={mode + '-tray'}
+          ref={trayRef}
+          tabIndex={-1}
+        >
           <Card className="build-card border-0 py-0 ring-1 ring-white/10">
             <div className="build-heading">
               <div>
@@ -827,9 +840,10 @@ function Workbench({
               readyToPredict && (
                 <button
                   type="button"
-                  onClick={() =>
-                    trayRef.current?.scrollIntoView({ block: 'start' })
-                  }
+                  onClick={() => {
+                    trayRef.current?.focus({ preventScroll: true });
+                    trayRef.current?.scrollIntoView({ block: 'start' });
+                  }}
                 >
                   View tray
                 </button>
@@ -1109,10 +1123,7 @@ function PeriodicTable({
 }) {
   const recommendedSet = new Set(recommended);
   return (
-    <div
-      className={`periodic-table ${guiding ? 'is-guiding' : ''}`}
-      aria-label="Interactive periodic table"
-    >
+    <div className={`periodic-table ${guiding ? 'is-guiding' : ''}`}>
       {ELEMENTS.map((element) => {
         const isRecommended = recommendedSet.has(element.symbol);
         return (
@@ -1270,7 +1281,7 @@ function ReactionStage({
           </div>
         )}
       </div>
-      <p className="px-4 py-3 text-xs text-slate-300" role="status">
+      <output className="px-4 py-3 text-xs text-slate-300">
         {mode === 'starter'
           ? 'Tiles pick element types. The example supplies the atom counts.'
           : 'Counters set proportions. Switches are clues for some examples. Electricity shows a setting only.'}
@@ -1286,7 +1297,7 @@ function ReactionStage({
             by atom count
           </strong>
         )}
-      </p>
+      </output>
     </section>
   );
 }
@@ -1556,7 +1567,7 @@ function AtomQuiz({
           Count the {symbol} atoms in two copies of the written formula{' '}
           {formula}.
         </p>
-        <p role="status">
+        <output>
           {guess === null
             ? 'Use the little numbers and check any brackets.'
             : guess === answer
@@ -1572,7 +1583,7 @@ function AtomQuiz({
                 ' of ' +
                 symbol +
                 '. Try doubling it.'}
-        </p>
+        </output>
       </div>
       <div className="flex gap-2">
         {[count, answer, answer + 1]

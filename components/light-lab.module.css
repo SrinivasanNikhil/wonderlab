@@ -1406,3 +1406,34 @@
 .stageDock {
   display: var(--dock-display, inline);
 }
+.movePad {
+  min-width: 0;
+  margin-block: 10px;
+}
+.movePad legend,
+.objectChoice {
+  font-size: 14px;
+  font-weight: 700;
+  color: #d5e8ff;
+  margin-bottom: 6px;
+}
+.movePad button {
+  min-height: 44px;
+  cursor: pointer;
+}
+.movePad button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.objectChoice select {
+  display: block;
+  background: #182542;
+  border: 1px solid #617394;
+  color: white;
+  font-size: 16px;
+  padding: 8px;
+  min-height: 44px;
+  width: 100%;
+  border-radius: 10px;
+  margin: 6px 0 16px;
+}

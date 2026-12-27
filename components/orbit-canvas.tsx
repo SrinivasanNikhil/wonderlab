@@ -6,6 +6,7 @@ import type { Body, Vec2 } from '@/lib/physics';
 import { centerOfMass } from '@/lib/physics';
 
 type Props = {
+  description: string;
   bodies: Body[];
   selectedId: string;
   trails: Record<string, Vec2[]>;
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function OrbitCanvas({
+  description,
   bodies,
   selectedId,
   trails,
@@ -223,11 +225,7 @@ export function OrbitCanvas({
   ]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="size-full"
-      aria-label="Live Newtonian gravity simulation"
-    >
+    <canvas ref={canvasRef} className="size-full" aria-label={description}>
       Animated solar-system gravity simulation.
     </canvas>
   );

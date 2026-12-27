@@ -2454,7 +2454,7 @@ button {
   border-top: 1px solid rgba(255, 255, 255, 0.07);
   padding: 9px 12px;
 }
-.food-paths p {
+.food-paths output {
   width: 100%;
   color: #68748d;
   font-size: 7px;

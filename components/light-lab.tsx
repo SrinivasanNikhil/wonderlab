@@ -466,6 +466,14 @@ function Activity() {
                       onChange={setPrismAngle}
                     />
                   )}
+                  {mission.id === 'rainbow' && (
+                    <MovePad
+                      name="prism"
+                      guided
+                      position={prismPosition}
+                      onMove={setPrismPosition}
+                    />
+                  )}
                   <StarterControls
                     mission={mission.id}
                     material={material}
@@ -732,6 +740,86 @@ function LightStage({
   );
 }
 
+function adjustStageValue(
+  event: React.KeyboardEvent<SVGGElement>,
+  value: number,
+  min: number,
+  max: number,
+  largeStep: number,
+  change: (v: number) => void,
+) {
+  const step = event.shiftKey ? largeStep : 2;
+  let next: number;
+  switch (event.key) {
+    case 'Home':
+      next = min;
+      break;
+    case 'End':
+      next = max;
+      break;
+    case 'ArrowDown':
+    case 'ArrowLeft':
+    case '[':
+      next = value - step;
+      break;
+    case 'ArrowUp':
+    case 'ArrowRight':
+    case ']':
+      next = value + step;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  change(Math.max(min, Math.min(max, next)));
+}
+function MovePad({
+  name,
+  position,
+  onMove,
+  guided = false,
+}: {
+  name: string;
+  position: Point;
+  onMove: (position: Point) => void;
+  guided?: boolean;
+}) {
+  const [left, right, top, bottom] = guided
+    ? [205, 610, 105, 295]
+    : [155, 690, 75, 285];
+  const directions = [
+    { label: 'left', icon: '←', dx: -10, dy: 0 },
+    { label: 'up', icon: '↑', dx: 0, dy: -10 },
+    { label: 'down', icon: '↓', dx: 0, dy: 10 },
+    { label: 'right', icon: '→', dx: 10, dy: 0 },
+  ];
+  return (
+    <fieldset className={styles.movePad}>
+      <legend>Move {name}</legend>
+      {directions.map(({ label, icon, dx, dy }) => {
+        const x = Math.max(left, Math.min(right, position.x + dx));
+        const y = Math.max(top, Math.min(bottom, position.y + dy));
+        return (
+          <button
+            type="button"
+            key={label}
+            aria-label={'Move ' + name + ' ' + label}
+            disabled={x === position.x && y === position.y}
+            onClick={() => onMove({ x, y })}
+          >
+            {icon}
+          </button>
+        );
+      })}
+      <output className="sr-only">
+        {name} position,{' '}
+        {Math.round(((position.x - left) * 100) / (right - left))} percent
+        across, {Math.round(((position.y - top) * 100) / (bottom - top))}{' '}
+        percent down
+      </output>
+    </fieldset>
+  );
+}
 function FineControl({
   label,
   value,
@@ -761,6 +849,10 @@ function FineControl({
       <input
         type="range"
         aria-label={label}
+        aria-valuetext={
+          Math.round(value) +
+          (unit === '°' ? ' degrees' : unit === '%' ? ' percent' : '')
+        }
         min={min}
         max={max}
         value={Math.round(value)}
@@ -1046,18 +1138,23 @@ function MirrorStage({
               key={mirror.id}
               className={styles.guidedOptic}
               tabIndex={0}
-              role="application"
-              aria-label={`Rotate mirror ${index + 1}, currently ${mirror.angleDeg} degrees`}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowLeft' || event.key === '[') {
-                  event.preventDefault();
-                  updateAngle(mirror.angleDeg - (event.shiftKey ? 10 : 2));
-                }
-                if (event.key === 'ArrowRight' || event.key === ']') {
-                  event.preventDefault();
-                  updateAngle(mirror.angleDeg + (event.shiftKey ? 10 : 2));
-                }
-              }}
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This focusable SVG group cannot contain an HTML control.
+              role="slider"
+              aria-label={`Rotate mirror ${index + 1}`}
+              aria-valuemin={0}
+              aria-valuemax={179}
+              aria-valuenow={Math.round(mirror.angleDeg)}
+              aria-valuetext={Math.round(mirror.angleDeg) + ' degrees'}
+              onKeyDown={(event) =>
+                adjustStageValue(
+                  event,
+                  mirror.angleDeg,
+                  0,
+                  179,
+                  10,
+                  updateAngle,
+                )
+              }
             >
               <circle
                 cx={mirror.center.x}
@@ -1279,24 +1376,18 @@ function ShadowStage({
         <g
           className={styles.guidedOptic}
           tabIndex={0}
-          role="application"
-          aria-label={`Move the shadow toy, currently ${Math.round(ratio * 100) + '% of the starting shadow'}. Use left and right arrow keys.`}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-              event.preventDefault();
-              onPositionChange(
-                Math.max(
-                  20,
-                  Math.min(
-                    80,
-                    position +
-                      (event.key === 'ArrowLeft' ? -1 : 1) *
-                        (event.shiftKey ? 5 : 2),
-                  ),
-                ),
-              );
-            }
-          }}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This focusable SVG group cannot contain an HTML control.
+          role="slider"
+          aria-label="Shadow toy position"
+          aria-valuemin={20}
+          aria-valuemax={80}
+          aria-valuenow={Math.round(position)}
+          aria-valuetext={
+            Math.round(ratio * 100) + ' percent of the starting shadow'
+          }
+          onKeyDown={(event) =>
+            adjustStageValue(event, position, 20, 80, 5, onPositionChange)
+          }
         >
           <rect
             x={x - 6}
@@ -1471,7 +1562,9 @@ function MaterialStage({
               <g
                 key={item.id}
                 tabIndex={0}
-                role="application"
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This focusable SVG group cannot contain an HTML control.
+                role="button"
+                aria-pressed={material === item.id}
                 aria-label={`Place ${item.label} in the beam`}
                 className={material === item.id ? styles.selectedSample : ''}
                 onClick={() => onMaterialChange(item.id)}
@@ -2208,7 +2301,6 @@ function OpticsWorkshop({
                 sourceDirection={sourceDirection}
                 objects={objects}
                 selectedId={selectedId}
-                color={sourceColor}
                 sourceAngle={sourceAngle}
                 beamOn={beamOn}
                 showNormal={showNormal}
@@ -2233,6 +2325,21 @@ function OpticsWorkshop({
               unit="°"
               onChange={setSourceAngle}
             />
+            {objects.length > 1 && (
+              <label className={styles.objectChoice}>
+                Choose a piece to move
+                <select
+                  value={selectedId}
+                  onChange={(event) => setSelectedId(event.target.value)}
+                >
+                  {objects.map((item, index) => (
+                    <option key={item.id} value={item.id}>
+                      {item.optic} {index + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {selected && (
               <>
                 <FineControl
@@ -2256,6 +2363,16 @@ function OpticsWorkshop({
                   }
                 />
               </>
+            )}
+            {selected && (
+              <MovePad
+                name={selected.optic}
+                position={selected.position}
+                onMove={(position) => {
+                  remember();
+                  changeObject(selected.id, { position });
+                }}
+              />
             )}
             <div className={styles.workshopActions}>
               {!beamOn && (
@@ -2489,7 +2606,6 @@ function WorkshopStage({
   sourceDirection,
   objects,
   selectedId,
-  color,
   sourceAngle,
   beamOn,
   showNormal,
@@ -2505,7 +2621,6 @@ function WorkshopStage({
   sourceDirection: Point;
   objects: WorkshopObject[];
   selectedId: string;
-  color: LightColor;
   sourceAngle: number;
   beamOn: boolean;
   showNormal: boolean;
@@ -2546,6 +2661,10 @@ function WorkshopStage({
     if (mode !== 'source') onInteractionStart();
   };
 
+  const beamAngle =
+    Math.abs(sourceAngle) > 180
+      ? ((((sourceAngle + 180) % 360) + 360) % 360) - 180
+      : sourceAngle;
   return (
     <LightStage>
       <svg
@@ -2645,22 +2764,23 @@ function WorkshopStage({
         <g
           className={styles.source}
           tabIndex={0}
-          role="application"
-          aria-label={`Aim light source, currently ${Math.round(sourceAngle)} degrees. Use arrow keys or brackets to rotate.`}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowLeft' || event.key === '[') {
-              event.preventDefault();
-              onSourceAngleChange(
-                ((sourceAngle + 540 - (event.shiftKey ? 10 : 2)) % 360) - 180,
-              );
-            }
-            if (event.key === 'ArrowRight' || event.key === ']') {
-              event.preventDefault();
-              onSourceAngleChange(
-                ((sourceAngle + 540 + (event.shiftKey ? 10 : 2)) % 360) - 180,
-              );
-            }
-          }}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This focusable SVG group cannot contain an HTML control.
+          role="slider"
+          aria-label="Aim light source"
+          aria-valuemin={-180}
+          aria-valuemax={180}
+          aria-valuenow={Math.round(beamAngle)}
+          aria-valuetext={Math.round(beamAngle) + ' degrees'}
+          onKeyDown={(event) =>
+            adjustStageValue(
+              event,
+              beamAngle,
+              -180,
+              180,
+              10,
+              onSourceAngleChange,
+            )
+          }
         >
           <circle cx={source.x} cy={source.y} r="19" />
           <g className={styles.markerIcon}>
@@ -2764,7 +2884,11 @@ function WorkshopStage({
                       period,
                   });
                 }
-                if (event.key === '-' || event.key === '=') {
+                if (
+                  event.key === '-' ||
+                  event.key === '=' ||
+                  event.key === '+'
+                ) {
                   event.preventDefault();
                   onInteractionStart();
                   onChangeObject(object.id, {
@@ -2944,7 +3068,9 @@ function WorkshopStage({
                 <g
                   key={optic}
                   tabIndex={0}
-                  role="application"
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This focusable SVG group cannot contain an HTML control.
+                  role="button"
+                  aria-disabled={objects.length >= 8}
                   aria-label={`Add ${optic} to the stage`}
                   className={styles.dockButton}
                   onClick={() => onAddObject(optic)}
@@ -3370,13 +3496,12 @@ function ColorCatcher() {
             Slide the three lights. Where they overlap, their colors add
             together.
           </p>
-          <svg
-            viewBox="0 0 400 262"
-            role="img"
-            aria-label={
-              'Overlapping RGB lights at ' + levels.join(', ') + ' percent'
-            }
-          >
+          <svg viewBox="0 0 400 262">
+            <title>
+              {names
+                .map((name, i) => name + ' ' + levels[i] + ' percent')
+                .join(', ')}
+            </title>
             <rect width="400" height="262" rx="22" fill="#000" />
             {[
               [200, 91],
@@ -3428,6 +3553,7 @@ function ColorCatcher() {
               {name} · {levels[i]}%
               <input
                 aria-label={name + ' light'}
+                aria-valuetext={levels[i] + ' percent'}
                 type="range"
                 min="0"
                 max="100"
@@ -3446,13 +3572,13 @@ function ColorCatcher() {
               />
             </label>
           ))}
-          <p role="status">
+          <output>
             {matched
               ? round === 4
                 ? 'All five caught! Equal full beams make white.'
                 : 'Perfect match! You caught ' + goal.name + '.'
               : progress + '% match'}
-          </p>
+          </output>
           {hint && !matched && (
             <p>
               {gap

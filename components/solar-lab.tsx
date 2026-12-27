@@ -484,6 +484,7 @@ function SolarActivity() {
               <Button
                 variant="ghost"
                 className={`h-9 rounded-lg px-2.5 text-xs ${overview ? 'bg-white/10 text-white' : 'text-slate-400'}`}
+                aria-pressed={overview}
                 onClick={() => setOverview(!overview)}
               >
                 <Telescope /> {overview ? 'Focus' : 'Wide view'}
@@ -492,6 +493,7 @@ function SolarActivity() {
             <div className="orbit-window absolute inset-x-0 top-16 bottom-28">
               <LiveStage lab="solar">
                 <OrbitCanvas
+                  description={`${preset.name} orbit ${playing ? 'running' : lastLaunch ? 'paused' : 'preview'}. ${massReadout}. ${format(metrics.distance)} astronomical units from the Sun. ${metrics.orbitLabel}.`}
                   bodies={bodies}
                   selectedId={selectedId}
                   trails={trails}
@@ -513,14 +515,18 @@ function SolarActivity() {
                     {preset.name} · {massReadout}
                   </p>
                 </div>
-                <p className="max-w-sm text-right text-xs text-slate-300">
+                <p
+                  aria-live="polite"
+                  className="max-w-sm text-right text-xs text-slate-300"
+                >
                   {lastLaunch
                     ? eventMessage
                     : 'Sizes exaggerated. 1 AU is Earth’s usual distance from the Sun.'}
                 </p>
               </div>
-              <div
+              <fieldset
                 className="flex gap-2 overflow-x-auto pb-1"
+
                 aria-label="Choose a planet"
               >
                 {PLANET_PRESETS.map((planet) => (
@@ -536,7 +542,7 @@ function SolarActivity() {
                     {planet.name}
                   </button>
                 ))}
-              </div>
+              </fieldset>
             </div>
           </Card>
 
@@ -699,6 +705,9 @@ function SolarActivity() {
                         }}
                         className="lab-slider amber-slider"
                         aria-label="Planet density"
+                        aria-valuetext={
+                          format(density) + ' grams per cubic centimeter'
+                        }
                       />
                     </Control>
                     <Control
@@ -717,7 +726,10 @@ function SolarActivity() {
                           setVelocityScale(firstValue(value));
                         }}
                         className="lab-slider rose-slider"
-                        aria-label="Starting velocity"
+                        aria-label="Sideways speed"
+                        aria-valuetext={
+                          format(velocityScale) + ' times circular speed'
+                        }
                       />
                     </Control>
                     <div>

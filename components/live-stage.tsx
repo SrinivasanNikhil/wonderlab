@@ -21,6 +21,7 @@ export function LiveStage({
   action?: ReactNode;
   hasSelection?: boolean;
 }) {
+  const preview = useRef<HTMLElement>(null);
   const marker = useRef<HTMLSpanElement>(null);
   const [position, setPosition] = useState<{
     top: number;
@@ -85,14 +86,49 @@ export function LiveStage({
     };
     const checkControl = (event: Event) => {
       adjusting =
-        event.target instanceof HTMLInputElement &&
-        event.target.type === 'range';
+        event.target instanceof Element &&
+        event.target.matches('input[type=range],button[aria-label^="Move "]');
       schedule();
     };
     if (lab === 'light') {
       workspace.addEventListener('pointerdown', checkControl);
       workspace.addEventListener('focusin', checkControl);
     }
+    // A keyboard user can tab backwards into the part covered by the preview.
+    let focusFrame = 0;
+    const revealFocus = () => {
+      cancelAnimationFrame(focusFrame);
+      focusFrame = requestAnimationFrame(() => {
+        const target = document.activeElement;
+        if (!target?.matches(':focus-visible') || !workspace.contains(target))
+          return;
+        const box = target.getBoundingClientRect();
+        const cover = preview.current?.getBoundingClientRect();
+        const orbit =
+          lab === 'solar' && target.closest('aside')
+            ? workspace.querySelector('.simulation-card')
+            : null;
+        const obstacle =
+          cover ??
+          (orbit && getComputedStyle(orbit).position === 'sticky'
+            ? orbit.getBoundingClientRect()
+            : null);
+        if (
+          obstacle &&
+          box.left < obstacle.right &&
+          box.right > obstacle.left &&
+          box.top < obstacle.bottom &&
+          box.bottom > obstacle.top &&
+          box.height < window.innerHeight - obstacle.bottom
+        ) {
+          window.scrollBy({
+            top: box.top - obstacle.bottom - 16,
+            behavior: 'instant',
+          });
+        }
+      });
+    };
+    workspace.addEventListener('focusin', revealFocus);
     const observer = new ResizeObserver(schedule);
     observer.observe(stage);
     observer.observe(workspace);
@@ -103,6 +139,8 @@ export function LiveStage({
     return () => {
       workspace.removeEventListener('pointerdown', checkControl);
       workspace.removeEventListener('focusin', checkControl);
+      workspace.removeEventListener('focusin', revealFocus);
+      cancelAnimationFrame(focusFrame);
       observer.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener('scroll', schedule);
@@ -117,6 +155,7 @@ export function LiveStage({
       {position !== null &&
         createPortal(
           <aside
+            ref={preview}
             className="live-stage"
             data-lab={lab}
             data-folded={folded}
@@ -136,7 +175,7 @@ export function LiveStage({
               {!folded && action}
             </div>
             {!folded && (
-              <div className="live-picture" inert>
+              <div className="live-picture" aria-hidden="true" inert>
                 {compact}
               </div>
             )}

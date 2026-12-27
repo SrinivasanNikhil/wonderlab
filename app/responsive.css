@@ -500,7 +500,7 @@ header.sticky {
   height: 44px;
   cursor: pointer;
 }
-.color-catcher [role='status'] {
+.color-catcher output {
   font-weight: bold;
   color: #90f8d5;
 }
@@ -1490,5 +1490,106 @@ header.sticky {
   .live-stage:is([data-lab='light'], [data-lab='solar']) .live-picture {
     flex: 1;
     min-width: 0;
+  }
+}
+
+/* Readable results, including the links between organisms. */
+.food-paths output,
+.food-paths span,
+.food-paths small {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #cce9df;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.reaction-stage > output,
+.quest-strip output,
+.color-catcher output {
+  display: block;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.skip-table {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip-table:focus {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  background: #a4f1de;
+  color: #0b2431;
+  padding: 12px;
+}
+main :is(button, a, input, textarea, [tabindex]):focus-visible,
+.live-stage button:focus-visible {
+  outline: 3px solid #8ef7ff;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px #0a1535;
+}
+main [data-slot='slider-thumb']:focus-within {
+  outline: 3px solid #8ef7ff;
+  outline-offset: 3px;
+}
+main :is(button, a, input, textarea, [tabindex]) {
+  scroll-margin-bottom: 16px;
+}
+@media (max-width: 1279px), (pointer: coarse) {
+  main :is(button, .subject-nav a) {
+    min-height: 44px;
+  }
+  main :is(input:not([type='range']), textarea, select) {
+    font-size: 16px;
+  }
+}
+.simulation-card fieldset {
+  min-width: 0;
+}
+.solar-workspace label[for='extreme-mass-switch'],
+.expanded-toolbar [data-slot='button'],
+main header a:first-child {
+  min-height: 44px;
+}
+.season-options button,
+.simulation-card button[data-slot='button'],
+main .subject-nav a {
+  min-width: 44px;
+}
+.season-options button {
+  font-size: 14px;
+}
+.season-runner > span {
+  color: #c6d4ea;
+  font-size: 12px;
+}
+.expanded-actions,
+.expanded-toolbar {
+  flex-wrap: wrap;
+}
+.periodic-table .element-cell small {
+  top: 1px;
+  font-size: 10px;
+  line-height: 12px;
+  opacity: 1;
+}
+.periodic-table .element-cell span {
+  font-size: 10px;
+  line-height: 12px;
+  color: #e5ecff;
+}
+.periodic-table .element-cell strong {
+  margin-top: 8px;
+}
+@media (max-width: 360px) {
+  .simulation-card button[data-slot='button'] {
+    padding-inline: 2px;
+  }
+  .simulation-card > .absolute.top-4 {
+    padding-inline: 2px;
   }
 }
