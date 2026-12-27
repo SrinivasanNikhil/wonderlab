@@ -1,3 +1,4 @@
+import { readSetup, type Setup } from './replay.ts';
 export type NotebookLab = 'space' | 'chemistry' | 'ecosystem' | 'light';
 
 export type NotebookProfile = {
@@ -11,11 +12,14 @@ export type NotebookProfile = {
 export type NotebookEntry = {
   id: string;
   profileId: string;
+  setup?: Setup;
+  originalId?: string;
   lab: NotebookLab;
   title: string;
   question: string;
   prediction: string;
   result: string;
+  observation: string;
   reflection: string;
   details: Record<string, string>;
   createdAt: string;
@@ -30,7 +34,7 @@ export type NotebookState = {
 
 export type NotebookEntryDraft = Omit<
   NotebookEntry,
-  'id' | 'profileId' | 'createdAt' | 'reflection'
+  'id' | 'profileId' | 'createdAt' | 'reflection' | 'observation'
 >;
 
 const STORAGE_KEY = 'wonderlab-science-notebook-v1';
@@ -80,10 +84,13 @@ export function makeEntry(
     id: makeId(),
     profileId,
     lab: draft.lab,
+    setup: readSetup(draft.lab, draft.setup),
+    originalId: draft.originalId,
     title: cleanText(draft.title, 80) || 'Untitled experiment',
     question: cleanText(draft.question, 240),
     prediction: cleanText(draft.prediction, 240),
     result: cleanText(draft.result, 500),
+    observation: '',
     reflection: '',
     details: Object.fromEntries(
       Object.entries(draft.details)
@@ -211,10 +218,13 @@ function parseEntry(value: unknown): NotebookEntry {
     id,
     profileId,
     lab,
+    setup: readSetup(lab, value.setup),
+    originalId: cleanText(value.originalId, 100) || undefined,
     title: cleanText(value.title, 80) || 'Untitled experiment',
     question: cleanText(value.question, 240),
-    prediction: cleanText(value.prediction, 240),
+    prediction: personalPrediction(cleanText(value.prediction, 240)),
     result: cleanText(value.result, 500),
+    observation: cleanText(value.observation, 500),
     reflection: cleanText(value.reflection, 500),
     details,
     createdAt: validDate(value.createdAt),
@@ -234,4 +244,32 @@ function validDate(value: unknown) {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function personalPrediction(text: string) {
+  return [
+    'Dashed path shown at launch.',
+    'Predicted path hidden at launch.',
+    'I chose organisms that I thought could share energy and recycle nutrients.',
+    'I changed the setup and observed the calculated ray path.',
+    'I ran this experiment without making a prediction.',
+  ].includes(text)
+    ? ''
+    : text;
+}
+
+export function compareTrials(a: NotebookEntry, b: NotebookEntry) {
+  const keys = new Set([...Object.keys(a.details), ...Object.keys(b.details)]);
+  return Array.from(keys, (label) => {
+    const left = Object.hasOwn(a.details, label) ? a.details[label] : undefined;
+    const right = Object.hasOwn(b.details, label)
+      ? b.details[label]
+      : undefined;
+    return {
+      label,
+      left,
+      right,
+      changed: left !== undefined && right !== undefined && left !== right,
+    };
+  }).sort((x, y) => Number(y.changed) - Number(x.changed));
 }

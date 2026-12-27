@@ -1,4 +1,5 @@
 'use client';
+import { Replay, ReplayGuide, useSetup } from './replay';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,7 +26,10 @@ import {
 } from 'lucide-react';
 
 import { OrbitCanvas } from '@/components/orbit-canvas';
-import { SaveExperimentButton } from '@/components/save-experiment-button';
+import {
+  Predict,
+  SaveExperimentButton,
+} from '@/components/save-experiment-button';
 import { StaticLink } from '@/components/static-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -40,10 +44,10 @@ import {
   createSolarSystem,
   distanceBetween,
   moveBodyToOrbit,
-  orbitalPeriod,
-  predictPath,
+  advanceSystem,
+  orbitPreview,
+  displayRadius,
   radiusFromMassAndDensity,
-  stepSystem,
   surfaceGravityMS2,
   systemEnergy,
   type Body,
@@ -92,26 +96,46 @@ const SPEEDS = [
 const emptyTrails = (): Record<string, Vec2[]> => ({});
 
 export function SolarLab() {
-  const [stage, setStage] = useState<Stage>(1);
-  const [selectedId, setSelectedId] = useState('earth');
-  const [bodies, setBodies] = useState<Body[]>(() =>
+  return (
+    <Replay lab="space">
+      <SolarActivity />
+    </Replay>
+  );
+}
+function SolarActivity() {
+  const restored = useSetup('orbit');
+  const [stage, setStage] = useState<Stage>(restored?.stage ?? 1);
+  const [selectedId, setSelectedId] = useState(restored?.selectedId ?? 'earth');
+  const [runningBodies, setBodies] = useState<Body[]>(() =>
     createSolarSystem(['earth']),
   );
   const [playing, setPlaying] = useState(false);
   const [speedDays, setSpeedDays] = useState(60);
-  const [massScale, setMassScale] = useState(1);
-  const [extremeMass, setExtremeMass] = useState(false);
-  const [distanceScale, setDistanceScale] = useState(1);
-  const [density, setDensity] = useState(PLANET_PRESETS[2].density);
-  const [velocityScale, setVelocityScale] = useState(1);
-  const [setupMode, setSetupMode] = useState<SetupMode>('circular');
-  const [collisionMode, setCollisionMode] = useState<CollisionMode>('merge');
+  const [massScale, setMassScale] = useState(restored?.massScale ?? 1);
+  const [extremeMass, setExtremeMass] = useState(
+    restored?.extremeMass ?? false,
+  );
+  const [distanceScale, setDistanceScale] = useState(
+    restored?.distanceScale ?? 1,
+  );
+  const [density, setDensity] = useState(
+    restored?.density ?? PLANET_PRESETS[2].density,
+  );
+  const [velocityScale, setVelocityScale] = useState(
+    restored?.velocityScale ?? 1,
+  );
+  const [setupMode, setSetupMode] = useState<SetupMode>(
+    restored?.setupMode ?? 'circular',
+  );
+  const [collisionMode, setCollisionMode] = useState<CollisionMode>(
+    restored?.collisionMode ?? 'merge',
+  );
+  const [idea, setIdea] = useState('');
   const [showPrediction, setShowPrediction] = useState(true);
   const [showVelocity, setShowVelocity] = useState(false);
-  const [showCenter, setShowCenter] = useState(true);
-  const [overview, setOverview] = useState(false);
+  const [showCenter, setShowCenter] = useState(false);
+  const [overview, setOverview] = useState(stage > 1);
   const [trails, setTrails] = useState<Record<string, Vec2[]>>(emptyTrails);
-  const [prediction, setPrediction] = useState<Vec2[]>([]);
   const [simulatedYears, setSimulatedYears] = useState(0);
   const [eventMessage, setEventMessage] = useState(
     'Ready. Make a prediction, then launch your experiment.',
@@ -120,15 +144,26 @@ export function SolarLab() {
     systemEnergy(createSolarSystem(['earth'])),
   );
   const [lastLaunch, setLastLaunch] = useState<SavedLaunch | null>(null);
+  const setup = {
+    kind: 'orbit' as const,
+    stage,
+    selectedId,
+    massScale,
+    extremeMass,
+    density,
+    distanceScale,
+    velocityScale,
+    setupMode,
+    collisionMode,
+  };
+  const simulation = useRef<Body[]>([]);
   const lastFrame = useRef<number | null>(null);
   const trailFrame = useRef(0);
 
   const preset =
     PLANET_PRESETS.find((planet) => planet.id === selectedId) ??
     PLANET_PRESETS[2];
-  const selectedBody =
-    bodies.find((body) => body.id === selectedId) ??
-    bodies.find((body) => body.id !== 'sun');
+
   const presetMassSolar = preset.massEarth * EARTH_MASS_SOLAR;
   const extremeMassMaximum = Math.max(5, 1 / presetMassSolar);
   const experimentMassSolar = presetMassSolar * massScale;
@@ -137,23 +172,18 @@ export function SolarLab() {
     : `${format(massScale)}× real`;
   const firstValue = (value: number | readonly number[]): number =>
     typeof value === 'number' ? value : value[0];
-  const makeBase = (nextStage: Stage, planetId = selectedId) =>
-    nextStage === 1 ? createSolarSystem([planetId]) : createSolarSystem();
-
-  const buildExperiment = (nextStage = stage) => {
-    let next = makeBase(nextStage);
+  const preview = useMemo(() => {
+    let next =
+      stage === 1 ? createSolarSystem([selectedId]) : createSolarSystem();
     const target = next.find((body) => body.id === selectedId);
     if (target) {
       target.mass = preset.massEarth * EARTH_MASS_SOLAR * massScale;
       target.density = density;
       target.radius = radiusFromMassAndDensity(target.mass, density);
-      target.visualRadius = Math.max(
-        4,
-        Math.min(
-          16,
-          4 +
-            Math.log10(Math.max(target.mass / EARTH_MASS_SOLAR, 0.01) + 1) * 4,
-        ),
+      target.visualRadius = displayRadius(
+        target.visualRadius,
+        massScale,
+        density / preset.density,
       );
       next = moveBodyToOrbit(
         next,
@@ -165,10 +195,39 @@ export function SolarLab() {
       next = centerMomentumFrame(next);
     }
     return next;
+  }, [
+    stage,
+    selectedId,
+    preset,
+    massScale,
+    density,
+    distanceScale,
+    setupMode,
+    velocityScale,
+  ]);
+  const prediction = useMemo(
+    () =>
+      orbitPreview(
+        preview,
+        selectedId,
+        stage === 1,
+        stage === 3 ? collisionMode : 'merge',
+      ),
+    [preview, selectedId, stage, collisionMode],
+  );
+  const bodies = lastLaunch ? runningBodies : preview;
+  const selectedBody = bodies.find((body) => body.id === selectedId);
+  const editSetup = () => {
+    setPlaying(false);
+    setLastLaunch(null);
+    setTrails(emptyTrails());
+    setSimulatedYears(0);
+    setOverview(false);
   };
 
   const launch = () => {
-    const next = buildExperiment();
+    const next = preview;
+    simulation.current = next;
     setBodies(next);
     setTrails(emptyTrails());
     setSimulatedYears(0);
@@ -180,20 +239,17 @@ export function SolarLab() {
           : orbitLaunchMessage(setupMode, distanceScale, velocityScale)
         : `${preset.name}'s new starting conditions are live. Every body is now pulling on every other body.`,
     );
-    setPrediction(
-      showPrediction
-        ? predictPath(next, selectedId, stage === 1 ? 0.002 : 0.006, 360)
-        : [],
-    );
+
     setLastLaunch({
       id: `${Date.now()}-${Math.random()}`,
       planetName: preset.name,
       mass: massReadout,
       distance: `${format(distanceScale)}× real`,
-      speed: `${format(velocityScale)}× circular speed`,
-      prediction: showPrediction
-        ? 'I expected the dotted path to show the likely orbit.'
-        : 'I watched without showing a predicted path.',
+      speed:
+        setupMode === 'preserve'
+          ? 'Original speed'
+          : `${format(velocityScale)}× circular speed`,
+      prediction: idea,
     });
     setPlaying(true);
   };
@@ -216,9 +272,7 @@ export function SolarLab() {
     setBodies(next);
     setPlaying(false);
     setTrails(emptyTrails());
-    setPrediction(
-      predictPath(next, planetId, nextStage === 1 ? 0.002 : 0.006, 360),
-    );
+
     setSimulatedYears(0);
     setEnergyBaseline(systemEnergy(next));
     setEventMessage(
@@ -231,6 +285,8 @@ export function SolarLab() {
     setStage(nextStage);
     setOverview(nextStage > 1);
     setShowVelocity(nextStage === 3);
+    setShowPrediction(true);
+    setShowCenter(nextStage === 3);
     resetControls();
     resetSimulation(nextStage);
   };
@@ -242,6 +298,8 @@ export function SolarLab() {
   };
 
   useEffect(() => {
+    lastFrame.current = null;
+    if (!playing) return;
     let frame = 0;
     const tick = (now: number) => {
       if (lastFrame.current === null) lastFrame.current = now;
@@ -249,57 +307,32 @@ export function SolarLab() {
       lastFrame.current = now;
       if (playing) {
         const yearsToRun = (realDelta * speedDays) / DAYS_PER_YEAR;
-        setBodies((current) => {
-          const selected = current.find((body) => body.id === selectedId);
-          const central = current.find((body) => body.id === 'sun');
-          const currentDistance =
-            selected && central
-              ? distanceBetween(selected.position, central.position)
-              : 1;
-          const period =
-            selected && central
-              ? orbitalPeriod(
-                  central.mass,
-                  selected.mass,
-                  Math.max(currentDistance, 0.05),
-                )
-              : 1;
-          const fixedStep = Math.min(0.001, period / 720);
-          const steps = Math.max(
-            1,
-            Math.min(80, Math.ceil(yearsToRun / fixedStep)),
-          );
-          const dt = yearsToRun / steps;
-          let next = current;
-          let collisionText = '';
-          for (let index = 0; index < steps; index += 1) {
-            const result = stepSystem(
-              next,
-              dt,
-              stage === 3 ? collisionMode : 'merge',
-            );
-            next = result.bodies;
-            if (result.events[0]) collisionText = result.events[0].message;
-          }
-          if (collisionText) {
-            setEventMessage(collisionText);
-            setPlaying(false);
-          }
-          trailFrame.current += 1;
-          if (trailFrame.current % 4 === 0) {
-            setTrails((currentTrails) => {
-              const updated = { ...currentTrails };
-              for (const body of next)
-                updated[body.id] = [
-                  ...(updated[body.id] ?? []),
-                  { ...body.position },
-                ].slice(-420);
-              return updated;
-            });
-          }
-          return next;
-        });
-        setSimulatedYears((value) => value + yearsToRun);
+        const result = advanceSystem(
+          simulation.current,
+          yearsToRun,
+          stage === 3 ? collisionMode : 'merge',
+        );
+        const next = result.bodies;
+        simulation.current = next;
+        setBodies(next);
+        const collisionText = result.events[0]?.message;
+        if (collisionText) {
+          setEventMessage(collisionText);
+          setPlaying(false);
+        }
+        trailFrame.current += 1;
+        if (trailFrame.current % 4 === 0) {
+          setTrails((currentTrails) => {
+            const updated = { ...currentTrails };
+            for (const body of next)
+              updated[body.id] = [
+                ...(updated[body.id] ?? []),
+                { ...body.position },
+              ].slice(-420);
+            return updated;
+          });
+        }
+        setSimulatedYears((value) => value + result.elapsed);
       }
       frame = requestAnimationFrame(tick);
     };
@@ -308,13 +341,23 @@ export function SolarLab() {
   }, [collisionMode, playing, selectedId, speedDays, stage]);
 
   const metrics = useMemo(
-    () => getMetrics(bodies, selectedId, energyBaseline),
-    [bodies, selectedId, energyBaseline],
+    () =>
+      getMetrics(
+        bodies,
+        selectedId,
+        lastLaunch ? energyBaseline : systemEnergy(bodies),
+      ),
+    [bodies, selectedId, energyBaseline, lastLaunch],
   );
-  const maxDistance = overview
-    ? 33
-    : Math.max(1.4, (metrics.distance || preset.distanceAU) * 1.45);
-  const currentMission = MISSIONS[stage - 1];
+  const extent = Math.max(
+    ...bodies
+      .filter((body) => body.id === selectedId || body.id === 'sun')
+      .map((body) => Math.hypot(body.position.x, body.position.y)),
+  );
+  const maxDistance = Math.max(
+    overview ? Math.max(33, preset.distanceAU * 2.3) : preset.distanceAU * 1.9,
+    extent * 1.04,
+  );
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -328,7 +371,7 @@ export function SolarLab() {
               <p className="text-[17px] font-extrabold tracking-tight text-white">
                 Wonderlab
               </p>
-              <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-violet-300">
+              <p className="text-xs font-semibold uppercase tracking-[.18em] text-violet-300">
                 Science playground
               </p>
             </div>
@@ -356,18 +399,19 @@ export function SolarLab() {
           </Badge>
         </div>
       </header>
+      <ReplayGuide current={setup} />
 
       <div className="mx-auto max-w-[1500px] px-4 pb-12 pt-5 sm:px-6 lg:px-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <Badge className="mb-2 bg-violet-400/12 text-[10px] uppercase tracking-[.14em] text-violet-200">
+            <Badge className="mb-2 bg-violet-400/12 text-xs uppercase tracking-[.14em] text-violet-200">
               Space lab · Forces & motion
             </Badge>
             <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
               Build a solar system
             </h1>
             <p className="mt-1 text-sm text-slate-400">
-              Predict, change, run, and discover what gravity really does.
+              Drag a slider to preview the orbit, then launch to watch it move.
             </p>
           </div>
           <Button
@@ -392,7 +436,10 @@ export function SolarLab() {
               <button
                 key={mission.stage}
                 className={`mission-tab ${stage === mission.stage ? 'active' : ''}`}
-                onClick={() => chooseStage(mission.stage)}
+                aria-pressed={stage === mission.stage}
+                onClick={() =>
+                  stage !== mission.stage && chooseStage(mission.stage)
+                }
               >
                 <span className="mission-number">{mission.stage}</span>
                 <Icon />
@@ -411,7 +458,7 @@ export function SolarLab() {
               <Button
                 size="icon"
                 className="size-10 rounded-lg bg-white text-[#171334] hover:bg-slate-100"
-                onClick={() => setPlaying(!playing)}
+                onClick={() => (lastLaunch ? setPlaying(!playing) : launch())}
                 aria-label={playing ? 'Pause simulation' : 'Run simulation'}
               >
                 {playing ? <Pause /> : <Play />}
@@ -419,6 +466,7 @@ export function SolarLab() {
               {SPEEDS.map((option) => (
                 <Button
                   key={option.days}
+                  aria-pressed={speedDays === option.days}
                   variant="ghost"
                   className={`h-10 rounded-lg px-2.5 text-xs ${speedDays === option.days ? 'bg-violet-400/16 text-violet-100' : 'text-slate-400 hover:bg-white/8 hover:text-white'}`}
                   onClick={() => setSpeedDays(option.days)}
@@ -433,10 +481,10 @@ export function SolarLab() {
                 className={`h-9 rounded-lg px-2.5 text-xs ${overview ? 'bg-white/10 text-white' : 'text-slate-400'}`}
                 onClick={() => setOverview(!overview)}
               >
-                <Telescope /> {overview ? 'Overview' : 'Focus'}
+                <Telescope /> {overview ? 'Focus' : 'Wide view'}
               </Button>
             </div>
-            <div className="absolute inset-0">
+            <div className="absolute inset-x-0 top-16 bottom-28">
               <OrbitCanvas
                 bodies={bodies}
                 selectedId={selectedId}
@@ -450,15 +498,18 @@ export function SolarLab() {
             <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#080c22] via-[#080c22]/90 to-transparent px-4 pb-4 pt-20 sm:px-5">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[.15em] text-violet-300">
-                    Mission {stage}
+                  <p className="text-xs font-bold uppercase tracking-[.15em] text-violet-300">
+                    {playing ? 'Running' : lastLaunch ? 'Paused' : 'Preview'} ·{' '}
+                    {format(metrics.distance)} AU
                   </p>
                   <p className="text-sm font-bold text-white">
-                    {currentMission.title}
+                    {preset.name} · {massReadout}
                   </p>
                 </div>
-                <p className="hidden max-w-md text-right text-xs text-slate-400 sm:block">
-                  {eventMessage}
+                <p className="max-w-sm text-right text-xs text-slate-300">
+                  {lastLaunch
+                    ? eventMessage
+                    : 'Sizes exaggerated. 1 AU is Earth’s usual distance from the Sun.'}
                 </p>
               </div>
               <div
@@ -468,7 +519,10 @@ export function SolarLab() {
                 {PLANET_PRESETS.map((planet) => (
                   <button
                     key={planet.id}
-                    onClick={() => choosePlanet(planet.id)}
+                    aria-pressed={selectedId === planet.id}
+                    onClick={() =>
+                      selectedId !== planet.id && choosePlanet(planet.id)
+                    }
                     className={`planet-chip ${selectedId === planet.id ? 'active' : ''}`}
                   >
                     <span style={{ background: planet.color }} />
@@ -483,7 +537,7 @@ export function SolarLab() {
             <Card className="border-0 bg-[#111735] py-0 ring-1 ring-white/10">
               <div className="flex items-center justify-between border-b border-white/8 px-5 py-4">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[.16em] text-cyan-300">
+                  <p className="text-xs font-bold uppercase tracking-[.16em] text-cyan-300">
                     Change one thing
                   </p>
                   <h2 className="mt-0.5 text-xl font-extrabold text-white">
@@ -494,6 +548,7 @@ export function SolarLab() {
                   className="planet-preview"
                   style={{
                     background: preset.color,
+                    transform: `scale(${Math.min(1.35, (selectedBody?.visualRadius ?? 8) / 10)})`,
                     boxShadow: `0 0 24px ${preset.color}88`,
                   }}
                 />
@@ -506,18 +561,19 @@ export function SolarLab() {
                   hint={
                     extremeMass
                       ? 'Log scale: planet-sized to star-sized'
-                      : "Changes gravity and the Sun's wobble"
+                      : 'More mass makes a bigger planet at the same density'
                   }
                   action={
                     <label
                       htmlFor="extreme-mass-switch"
-                      className="flex cursor-pointer items-center gap-2 text-[9px] font-bold text-amber-300"
+                      className="flex cursor-pointer items-center gap-2 text-xs font-bold text-amber-300"
                     >
                       <Switch
                         id="extreme-mass-switch"
                         size="sm"
                         checked={extremeMass}
                         onCheckedChange={(checked) => {
+                          editSetup();
                           setExtremeMass(checked);
                           if (!checked)
                             setMassScale((value) =>
@@ -536,11 +592,13 @@ export function SolarLab() {
                       max={Math.log10(extremeMassMaximum)}
                       step={0.01}
                       value={[Math.log10(massScale)]}
-                      onValueChange={(value) =>
-                        setMassScale(10 ** firstValue(value))
-                      }
+                      onValueChange={(value) => {
+                        editSetup();
+                        setMassScale(10 ** firstValue(value));
+                      }}
                       className="lab-slider extreme-slider"
                       aria-label="Extreme planet mass on a logarithmic scale"
+                      aria-valuetext={massReadout}
                     />
                   ) : (
                     <Slider
@@ -548,13 +606,17 @@ export function SolarLab() {
                       max={stage === 3 ? 20 : 5}
                       step={0.05}
                       value={[massScale]}
-                      onValueChange={(value) => setMassScale(firstValue(value))}
+                      onValueChange={(value) => {
+                        editSetup();
+                        setMassScale(firstValue(value));
+                      }}
                       className="lab-slider"
                       aria-label="Planet mass"
+                      aria-valuetext={massReadout}
                     />
                   )}
                   {extremeMass && (
-                    <div className="mt-2 flex justify-between text-[9px] font-medium text-slate-500">
+                    <div className="mt-2 flex justify-between text-xs font-medium text-slate-400">
                       <span>Planet</span>
                       <span>Jupiter-like</span>
                       <span>1 Sun</span>
@@ -565,24 +627,26 @@ export function SolarLab() {
                   icon={<Route />}
                   label="Starting distance"
                   value={`${format(preset.distanceAU * distanceScale)} AU`}
-                  hint="Changes the starting position"
+                  hint="Moves the planet closer or farther away"
                 >
                   <Slider
                     min={0.35}
                     max={1.8}
                     step={0.01}
                     value={[distanceScale]}
-                    onValueChange={(value) =>
-                      setDistanceScale(firstValue(value))
-                    }
+                    onValueChange={(value) => {
+                      editSetup();
+                      setDistanceScale(firstValue(value));
+                    }}
                     className="lab-slider cyan-slider"
                     aria-label="Starting orbital distance"
+                    aria-valuetext={`${format(preset.distanceAU * distanceScale)} AU`}
                   />
                 </Control>
 
                 {stage === 1 && (
                   <div>
-                    <p className="mb-2 text-[10px] font-bold uppercase tracking-[.13em] text-slate-500">
+                    <p className="mb-2 text-xs font-bold uppercase tracking-[.13em] text-slate-400">
                       When distance changes
                     </p>
                     <ChoiceRow
@@ -591,7 +655,10 @@ export function SolarLab() {
                         { value: 'preserve', label: 'Keep same speed' },
                       ]}
                       value={setupMode}
-                      onChange={(value) => setSetupMode(value as SetupMode)}
+                      onChange={(value) => {
+                        editSetup();
+                        setSetupMode(value as SetupMode);
+                      }}
                     />
                   </div>
                 )}
@@ -619,7 +686,10 @@ export function SolarLab() {
                         max={15}
                         step={0.1}
                         value={[density]}
-                        onValueChange={(value) => setDensity(firstValue(value))}
+                        onValueChange={(value) => {
+                          editSetup();
+                          setDensity(firstValue(value));
+                        }}
                         className="lab-slider amber-slider"
                         aria-label="Planet density"
                       />
@@ -635,15 +705,16 @@ export function SolarLab() {
                         max={1.8}
                         step={0.01}
                         value={[velocityScale]}
-                        onValueChange={(value) =>
-                          setVelocityScale(firstValue(value))
-                        }
+                        onValueChange={(value) => {
+                          editSetup();
+                          setVelocityScale(firstValue(value));
+                        }}
                         className="lab-slider rose-slider"
                         aria-label="Starting velocity"
                       />
                     </Control>
                     <div>
-                      <p className="mb-2 text-[10px] font-bold uppercase tracking-[.13em] text-slate-500">
+                      <p className="mb-2 text-xs font-bold uppercase tracking-[.13em] text-slate-400">
                         If worlds touch
                       </p>
                       <ChoiceRow
@@ -653,14 +724,15 @@ export function SolarLab() {
                           { value: 'none', label: 'Pass through' },
                         ]}
                         value={collisionMode}
-                        onChange={(value) =>
-                          setCollisionMode(value as CollisionMode)
-                        }
+                        onChange={(value) => {
+                          editSetup();
+                          setCollisionMode(value as CollisionMode);
+                        }}
                       />
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       <Toggle
-                        label="Prediction"
+                        label="Show path forecast"
                         active={showPrediction}
                         onClick={() => setShowPrediction(!showPrediction)}
                       />
@@ -678,11 +750,20 @@ export function SolarLab() {
                   </>
                 )}
 
+                <Predict
+                  value={idea}
+                  onChange={setIdea}
+                  prompt={
+                    lastLaunch
+                      ? 'For your next launch, what will change?'
+                      : 'What path will your planet take?'
+                  }
+                />
                 <Button
                   className="h-11 w-full rounded-xl bg-[linear-gradient(135deg,#8068ed,#6655d8)] font-bold text-white shadow-[0_8px_25px_rgba(105,81,218,.28)] hover:brightness-110"
                   onClick={launch}
                 >
-                  <Rocket /> Apply & launch
+                  <Rocket /> {lastLaunch ? 'Restart orbit' : 'Launch orbit'}
                 </Button>
                 <SaveExperimentButton
                   disabled={!lastLaunch || simulatedYears <= 0}
@@ -690,11 +771,15 @@ export function SolarLab() {
                   className="h-11 w-full rounded-xl border-white/10 bg-white/5 text-slate-200"
                   experiment={{
                     lab: 'space',
+                    setup,
                     title: `${lastLaunch?.planetName ?? preset.name} orbit experiment`,
                     question: `How do these starting conditions change ${lastLaunch?.planetName ?? preset.name}'s motion?`,
                     prediction: lastLaunch?.prediction ?? '',
-                    result: `${metrics.orbitLabel}. ${eventMessage}`,
+                    result: `${metrics.orbitLabel}. ${metrics.orbitDetail}`,
                     details: {
+                      Stage: String(stage),
+                      Density: density + ' g/cm³',
+                      Collisions: stage === 3 ? collisionMode : 'merge',
                       'Planet mass': lastLaunch?.mass ?? massReadout,
                       'Orbital distance':
                         lastLaunch?.distance ??
@@ -702,6 +787,11 @@ export function SolarLab() {
                       'Starting speed':
                         lastLaunch?.speed ??
                         `${format(velocityScale)}× circular speed`,
+                      'Year estimate': metrics.period
+                        ? format(metrics.period) + ' years'
+                        : 'No estimate',
+                      'Current distance': format(metrics.distance) + ' AU',
+                      'Current speed': format(metrics.speed) + ' AU/year',
                       'Model time': `${format(simulatedYears)} years`,
                     },
                   }}
@@ -716,12 +806,23 @@ export function SolarLab() {
             icon={<Orbit />}
             eyebrow="Orbit now"
             value={metrics.orbitLabel}
-            detail={metrics.orbitDetail}
+            detail={
+              metrics.distance
+                ? metrics.orbitDetail +
+                  ' · ' +
+                  format(metrics.speed) +
+                  ' AU/year relative to Sun'
+                : metrics.orbitDetail
+            }
           />
           <MetricCard
             icon={<Activity />}
             eyebrow="Year estimate"
-            value={metrics.period ? `${format(metrics.period)} years` : '—'}
+            value={
+              metrics.period
+                ? `${format(metrics.period)} ${format(metrics.period) === '1' ? 'year' : 'years'}`
+                : '—'
+            }
             detail={`${format(simulatedYears * DAYS_PER_YEAR)} model days elapsed`}
           />
           <MetricCard
@@ -737,29 +838,58 @@ export function SolarLab() {
           <MetricCard
             icon={<Target />}
             eyebrow="Model check"
-            value={`${format(metrics.energyDrift * 100, 3)}% drift`}
+            value={
+              bodies.length < preview.length
+                ? 'Bodies merged'
+                : `${format(metrics.energyDrift * 100, 3)}% drift`
+            }
             detail={
-              metrics.energyDrift < 0.001
-                ? 'Energy is staying consistent'
-                : 'Try a slower simulation speed'
+              bodies.length < preview.length
+                ? 'Merging changes orbital energy'
+                : metrics.energyDrift < 0.001
+                  ? 'Energy is staying consistent'
+                  : 'Try a slower simulation speed'
             }
           />
         </section>
 
+        <details className="mt-4 rounded-2xl bg-indigo-950/60 p-5 text-sm leading-6 text-slate-200">
+          <summary className="cursor-pointer font-bold text-cyan-200">
+            Gravity detective · Can you stretch a year?
+          </summary>
+          <p className="mt-3">
+            In Orbit Lab, choose Earth and Keep orbit steady. Try 1 AU, then 1.8
+            AU. A bigger orbit takes longer. Compare the year estimates.
+          </p>
+          <p className="mt-2">
+            Now choose Keep same speed and try 0.7 AU. Watch the planet speed up
+            near the Sun. In a bound two-body orbit, the planet traces an
+            ellipse relative to the Sun, sweeping equal areas in equal times.
+            Its period squared grows with the cube of the ellipse’s half-length
+            for fixed masses.
+          </p>
+          <p className="mt-2">
+            Gravity pulls both ways with equal force. Double the distance and
+            that force falls to a quarter. Other planets add their own pulls, so
+            year estimates in a crowded system are approximate. Close encounters
+            can slow model time.
+          </p>
+        </details>
         <Card className="mt-4 border-0 bg-[linear-gradient(135deg,rgba(84,57,16,.32),#111735_52%)] py-0 ring-1 ring-amber-300/15">
           <CardContent className="flex gap-3 p-4">
             <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-300 text-amber-950">
               <Lightbulb className="size-5" />
             </div>
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[.15em] text-amber-300">
+              <p className="text-xs font-extrabold uppercase tracking-[.15em] text-amber-300">
                 Scientist note
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-200">
                 {stageNote(stage, setupMode, extremeMass)}{' '}
                 <span className="text-slate-400">
-                  Distances and planet sizes are redrawn to fit the screen; the
-                  calculations use real astronomical units.
+                  This is a flat Newtonian model. Planet sizes are exaggerated
+                  and the view is tilted. The dashed line previews part or all
+                  of the path.
                 </span>
               </p>
             </div>
@@ -794,10 +924,10 @@ function Control({
           </span>
           <div>
             <p className="text-sm font-bold text-slate-100">{label}</p>
-            <p className="text-[9px] text-slate-500">{hint}</p>
+            <p className="text-xs text-slate-400">{hint}</p>
           </div>
         </div>
-        <output className="rounded-lg bg-white/7 px-2 py-1 font-mono text-[11px] font-bold text-violet-100">
+        <output className="shrink-0 rounded-lg bg-white/7 px-2 py-1 font-mono text-xs font-bold text-violet-100">
           {value}
         </output>
       </div>
@@ -822,8 +952,9 @@ function ChoiceRow({
       {options.map((option) => (
         <button
           key={option.value}
+          aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
-          className={`min-h-9 flex-1 rounded-lg px-2 text-[10px] font-bold transition ${value === option.value ? 'bg-violet-500/22 text-violet-100 ring-1 ring-violet-400/30' : 'text-slate-500 hover:text-slate-200'}`}
+          className={`min-h-9 flex-1 rounded-lg px-2 text-xs font-bold transition ${value === option.value ? 'bg-violet-500/22 text-violet-100 ring-1 ring-violet-400/30' : 'text-slate-400 hover:text-slate-200'}`}
         >
           {option.label}
         </button>
@@ -845,7 +976,7 @@ function Toggle({
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`min-h-12 rounded-xl border px-2 text-[9px] font-bold leading-3 transition ${active ? 'border-cyan-300/30 bg-cyan-300/10 text-cyan-100' : 'border-white/7 bg-white/3 text-slate-500'}`}
+      className={`min-h-12 rounded-xl border px-2 text-xs font-bold leading-3 transition ${active ? 'border-cyan-300/30 bg-cyan-300/10 text-cyan-100' : 'border-white/7 bg-white/3 text-slate-400'}`}
     >
       {label}
     </button>
@@ -870,13 +1001,13 @@ function MetricCard({
           {icon}
         </div>
         <div className="min-w-0">
-          <p className="text-[9px] font-extrabold uppercase tracking-[.14em] text-slate-500">
+          <p className="text-xs font-extrabold uppercase tracking-[.14em] text-slate-400">
             {eyebrow}
           </p>
           <p className="mt-0.5 truncate text-sm font-bold text-white">
             {value}
           </p>
-          <p className="mt-1 text-[11px] leading-4 text-slate-400">{detail}</p>
+          <p className="mt-1 text-xs leading-4 text-slate-400">{detail}</p>
         </div>
       </CardContent>
     </Card>
@@ -889,6 +1020,7 @@ function getMetrics(bodies: Body[], selectedId: string, baseline: number) {
   if (!body || !sun)
     return {
       distance: 0,
+      speed: 0,
       period: 0,
       orbitLabel: 'Collision',
       orbitDetail: 'The selected body changed identity',
@@ -917,6 +1049,7 @@ function getMetrics(bodies: Body[], selectedId: string, baseline: number) {
   );
   return {
     distance,
+    speed: Math.sqrt(speedSquared),
     period,
     orbitLabel: escaped
       ? 'Escaping'

@@ -11,5 +11,5 @@ export function StaticLink({
   children,
   ...props
 }: ComponentPropsWithoutRef<'a'>) {
-  return <a {...props}>{children}</a>;
+  return <a aria-current={props.className === 'active' ? 'page' : undefined} {...props}>{children}</a>;
 }

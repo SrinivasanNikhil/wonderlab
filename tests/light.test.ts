@@ -3,6 +3,10 @@ import test from 'node:test';
 
 import {
   describeMaterial,
+  guidedPrism,
+  shadowGeometry,
+  SHADOW_START,
+  refract,
   intersectRayCircle,
   intersectRayObstacle,
   intersectRaySegment,
@@ -337,4 +341,73 @@ void test('workshop materials transmit, scatter deterministically, and absorb', 
   assert.ok(Math.abs(scattered.y) > 0.05);
   assert.equal(result.terminations[0]?.reason, 'absorbed');
   assert.deepEqual(result, traceLightScene(options));
+});
+
+void test('guided prism rays follow movement, rotation and laser color', () => {
+  const position = { x: 500, y: 210 };
+  const white = guidedPrism(position, 0, 'white');
+  assert.equal(white.spots.length, 3);
+  assert.equal(new Set(white.spots.map((spot) => spot.point.y)).size, 3);
+  assert.notDeepEqual(white.spots, guidedPrism(position, 16, 'white').spots);
+  const blue = guidedPrism(position, 0, 'blue');
+  assert.deepEqual(
+    blue.spots.map((spot) => spot.color),
+    ['blue'],
+  );
+  const miss = guidedPrism({ x: 500, y: 105 }, 0, 'white');
+  assert.equal(miss.entered, false);
+  assert.equal(miss.segments.length, 1);
+  assert.equal(miss.segments[0].color, 'white');
+});
+
+void test('point-source shadows use similar triangles with an unchanged baseline', () => {
+  assert.equal(shadowGeometry(SHADOW_START).answer, 2);
+  assert.equal(shadowGeometry(54).answer, 0);
+  assert.equal(shadowGeometry(56).answer, 1);
+  for (let position = 20; position <= 80; position++) {
+    const g = shadowGeometry(position);
+    assert.ok(
+      Math.abs(
+        g.size * (g.x - g.sourceX) - g.height * (g.screenX - g.sourceX),
+      ) < 1e-9,
+    );
+    assert.ok(g.size <= 290 && g.size > g.height);
+  }
+});
+
+void test('ideal lens leaves an oblique center ray undeviated in either direction', () => {
+  for (const sign of [1, -1]) {
+    const result = traceLightScene({
+      source: {
+        origin: { x: 5 - 4 * sign, y: 5 - sign },
+        direction: { x: 4 * sign, y: sign },
+      },
+      objects: [
+        {
+          kind: 'lens',
+          id: 'center',
+          center: { x: 5, y: 5 },
+          angleDeg: 90,
+          length: 8,
+          focalLength: 3,
+        },
+      ],
+      bounds: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    const hit = result.hits[0];
+    assert.equal(hit.objectId, 'center');
+    assert.ok(
+      Math.abs(hit.outgoingDirection!.y - hit.incomingDirection.y) < 1e-12,
+    );
+  }
+});
+
+void test('Snell law below critical angle and total internal reflection above it', () => {
+  const normal = { x: 0, y: -1 };
+  const low = refract({ x: 0.5, y: Math.sqrt(0.75) }, normal, 1.5, 1);
+  assert.ok(Math.abs(low.direction.x - 0.75) < 1e-12);
+  assert.equal(low.totalInternalReflection, false);
+  const high = refract({ x: 0.8, y: 0.6 }, normal, 1.5, 1);
+  assert.equal(high.totalInternalReflection, true);
+  assert.deepEqual(high.direction, { x: 0.8, y: -0.6 });
 });

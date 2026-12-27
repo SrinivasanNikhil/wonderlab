@@ -1,4 +1,5 @@
 'use client';
+import { Replay, ReplayGuide, useSetup } from './replay';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -40,6 +41,7 @@ import {
   ELEMENTS,
   elementBySymbol,
   evaluateChemistry,
+  normalizedRatio,
   starterPartners,
   type ChemistryKind,
   type ChemistryMode,
@@ -107,14 +109,14 @@ const MISSIONS: Record<ChemistryMode, Mission[]> = {
   ],
   expanded: [
     {
-      title: 'Rust investigator',
-      clue: 'Use iron, oxygen, water and extra oxygen.',
+      title: 'Rust clues',
+      clue: 'Match a simplified oxide and find two clues for rusting.',
       counts: { Fe: 2, O: 3 },
       conditions: ['water', 'oxygen'],
       answer: 'Fe₂O₃',
     },
     {
-      title: 'Build limestone',
+      title: 'Limestone detective',
       clue: 'Match the atoms in chalk and shells.',
       counts: { Ca: 1, C: 1, O: 3 },
       answer: 'CaCO₃',
@@ -144,32 +146,41 @@ const PREDICTIONS: {
 }[] = [
   {
     id: 'compound',
-    label: 'A new compound',
-    hint: 'Atoms join in a fixed recipe',
+    label: 'A compound example',
+    hint: 'Elements in a fixed ratio',
     icon: <Atom />,
   },
   {
     id: 'mixture',
     label: 'A mixture or alloy',
-    hint: 'Particles mix without one recipe',
+    hint: 'Composition can vary',
     icon: <Layers3 />,
   },
   {
     id: 'multiple',
-    label: 'Many possible answers',
+    label: 'No single match',
     hint: 'Ratio or conditions decide',
     icon: <Sparkles />,
   },
   {
     id: 'unsupported',
-    label: 'No clear reaction',
+    label: 'No reviewed example',
     hint: 'The model may not find one result',
     icon: <HelpCircle />,
   },
 ];
 
 export function ChemistryLab() {
-  const [activeMode, setActiveMode] = useState<ChemistryMode>('starter');
+  return (
+    <Replay lab="chemistry">
+      <Activity />
+    </Replay>
+  );
+}
+function Activity() {
+  const [activeMode, setActiveMode] = useState<ChemistryMode>(
+    useSetup('elements')?.mode ?? 'starter',
+  );
   const [discoveries, setDiscoveries] = useState<Discovery[]>([]);
   const [soundOn, setSoundOn] = useState(false);
   const discoveriesLoaded = useRef(false);
@@ -191,10 +202,14 @@ export function ChemistryLab() {
 
   useEffect(() => {
     if (!discoveriesLoaded.current) return;
-    window.localStorage.setItem(
-      'wonderlab-chemistry-discoveries',
-      JSON.stringify(discoveries),
-    );
+    try {
+      window.localStorage.setItem(
+        'wonderlab-chemistry-discoveries',
+        JSON.stringify(discoveries),
+      );
+    } catch {
+      // Keep the in-memory collection usable in private browsing.
+    }
   }, [discoveries]);
   const addDiscovery = (result: ChemistryResult, symbols: string[]) => {
     const key = result.formula ?? result.title;
@@ -395,8 +410,14 @@ function Workbench({
   onDiscovery: (result: ChemistryResult, symbols: string[]) => void;
   soundOn: boolean;
 }) {
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [conditions, setConditions] = useState<Condition[]>([]);
+  const original = useSetup('elements');
+  const restored = original?.mode === mode ? original : undefined;
+  const [counts, setCounts] = useState<Record<string, number>>(
+    restored?.counts ?? {},
+  );
+  const [conditions, setConditions] = useState<Condition[]>(
+    restored?.conditions ?? [],
+  );
   const [focused, setFocused] = useState<Element | null>(null);
   const [prediction, setPrediction] = useState<Prediction | null>(null);
   const [result, setResult] = useState<ChemistryResult | null>(null);
@@ -406,7 +427,22 @@ function Workbench({
   const [recentResults, setRecentResults] = useState<
     { key: string; result: ChemistryResult; symbols: string[] }[]
   >([]);
+  const [hint, setHint] = useState(false);
+  const mission = activeMission === null ? null : MISSIONS[mode][activeMission];
   const symbols = Object.keys(counts);
+  const goals = Object.entries(mission?.counts ?? {});
+  const reduced = normalizedRatio(counts);
+  const correct = goals.filter(([symbol, n]) =>
+    mode === 'starter' ? counts[symbol] : reduced[symbol] === n,
+  ).length;
+  const missing =
+    mission?.conditions?.filter((item) => !conditions.includes(item)) ?? [];
+  const solved =
+    mission &&
+    result?.formula === mission.answer &&
+    !missing.length &&
+    correct === goals.length &&
+    symbols.length === goals.length;
   const maximum = mode === 'starter' ? 2 : 3;
   const readyToPredict = symbols.length >= 2;
   const recommendations =
@@ -426,7 +462,8 @@ function Workbench({
   const select = (element: Element) => {
     setFocused(element);
     if (counts[element.symbol]) {
-      if (mode === 'expanded')
+      if (mode === 'starter') changeCount(element.symbol, -1);
+      else if (counts[element.symbol] < 6)
         resetReveal({
           ...counts,
           [element.symbol]: Math.min(6, counts[element.symbol] + 1),
@@ -481,13 +518,17 @@ function Workbench({
     );
     if (
       activeMission !== null &&
-      nextResult.formula === MISSIONS[mode][activeMission].answer
+      nextResult.formula === MISSIONS[mode][activeMission].answer &&
+      correct === goals.length &&
+      symbols.length === goals.length &&
+      !missing.length
     )
       setCompletedMissions((current) =>
         current.includes(activeMission) ? current : [...current, activeMission],
       );
   };
   const chooseMission = (index: number) => {
+    setHint(false);
     setActiveMission(index);
     setCounts({});
     setConditions([]);
@@ -500,14 +541,79 @@ function Workbench({
     <section
       className={`chemistry-playground tone-${mode === 'starter' ? 'emerald' : 'violet'}`}
     >
+      <ReplayGuide current={{ kind: 'elements', mode, counts, conditions }} />{' '}
       <MissionStrip
         missions={MISSIONS[mode]}
         activeMission={activeMission}
         completed={completedMissions}
         onSelect={chooseMission}
       />
+      {mission && (
+        <div className="quest-strip">
+          <div role="status">
+            <strong>
+              {solved ? 'Quest solved · ' + mission.answer : mission.title}
+            </strong>
+            <p>
+              {solved
+                ? 'You cracked the formula! Try another mystery.'
+                : correct +
+                  ' / ' +
+                  goals.length +
+                  ' matching ' +
+                  (mode === 'starter' ? 'elements' : 'ratio parts') +
+                  (missing.length
+                    ? ' · ' + missing.length + ' conditions missing'
+                    : '') +
+                  (symbols.some((key) => !(key in mission.counts))
+                    ? ' · Swap an extra element'
+                    : '')}
+            </p>
+            {hint && !solved && (
+              <p>
+                Look for{' '}
+                {goals
+                  .map(
+                    ([symbol, count]) =>
+                      (mode === 'expanded' ? count + ' × ' : '') +
+                      elementBySymbol(symbol)?.name,
+                  )
+                  .join(' + ')}
+                {missing.length ? ' with ' + missing.join(' and ') : ''}.
+              </p>
+            )}
+          </div>
+          <Button
+            onClick={() =>
+              solved
+                ? chooseMission(
+                    ((activeMission ?? 0) + 1) % MISSIONS[mode].length,
+                  )
+                : setHint(!hint)
+            }
+          >
+            {solved ? 'Next quest' : hint ? 'Hide clue' : 'Get a clue'}
+          </Button>
+        </div>
+      )}
       <div className="chemistry-workbench chemistry-workbench-playful">
         <Card className="periodic-panel border-0 py-0 ring-1 ring-white/8">
+          <div role="status" className="tray-guide">
+            <strong>
+              {symbols.length} / {maximum} selected ·{' '}
+              {symbols
+                .map(
+                  (symbol) =>
+                    symbol + (counts[symbol] > 1 ? ' × ' + counts[symbol] : ''),
+                )
+                .join(' + ') || 'Empty tray'}
+            </strong>
+            {symbols.length === maximum && focused && !counts[focused.symbol]
+              ? `Tray full. Remove an element to add ${focused.name}.`
+              : mode === 'starter'
+                ? 'Tap a selected tile again to remove it.'
+                : 'Tap again to add atoms, up to six per element.'}
+          </div>
           <div className="picker-heading">
             <div>
               <p>1 · Choose elements</p>
@@ -641,6 +747,7 @@ function Workbench({
                               </button>
                               <span>{counts[symbol]}</span>
                               <button
+                                disabled={counts[symbol] >= 6}
                                 onClick={() => changeCount(symbol, 1)}
                                 aria-label={`Add one ${element.name} atom`}
                               >
@@ -689,6 +796,13 @@ function Workbench({
               )}
             </CardContent>
           </Card>
+          <ReactionStage
+            mode={mode}
+            counts={counts}
+            conditions={conditions}
+            result={result}
+            prediction={prediction}
+          />
           <PredictionPanel
             visible={readyToPredict}
             prediction={prediction}
@@ -706,7 +820,6 @@ function Workbench({
           </Button>
         </div>
       </div>
-      <ReactionStage counts={counts} result={result} prediction={prediction} />
       <ResultCard
         result={result}
         prediction={prediction}
@@ -714,6 +827,7 @@ function Workbench({
           result && prediction
             ? {
                 lab: 'chemistry',
+                setup: { kind: 'elements', mode, counts, conditions },
                 title: result.formula
                   ? `${result.title} (${result.formula})`
                   : result.title,
@@ -722,9 +836,14 @@ function Workbench({
                 result: result.summary,
                 details: {
                   Mode: mode === 'starter' ? 'Starter lab' : 'Expanded lab',
-                  Elements: symbols
-                    .map((symbol) => `${counts[symbol]} ${symbol}`)
-                    .join(' + '),
+                  Elements:
+                    mode === 'starter'
+                      ? symbols.join(' + ')
+                      : symbols
+                          .map((symbol) => `${counts[symbol]} ${symbol}`)
+                          .join(' + '),
+                  Conditions: conditions.join(', ') || 'None',
+                  ...(result.formula ? { Formula: result.formula } : {}),
                   Outcome: resultLabel(result.kind),
                 },
               }
@@ -766,7 +885,8 @@ function MissionStrip({
           <button
             key={mission.title}
             className={`${activeMission === index ? 'active' : ''} ${completed.includes(index) ? 'complete' : ''}`}
-            onClick={() => onSelect(index)}
+            aria-pressed={activeMission === index}
+            onClick={() => activeMission !== index && onSelect(index)}
           >
             <span>{completed.includes(index) ? <Check /> : index + 1}</span>
             <div>
@@ -963,11 +1083,15 @@ function PeriodicTable({
 }
 
 function ReactionStage({
+  mode,
+  conditions,
   counts,
   result,
   prediction,
 }: {
+  mode: ChemistryMode;
   counts: Record<string, number>;
+  conditions: Condition[];
   result: ChemistryResult | null;
   prediction: Prediction | null;
 }) {
@@ -975,19 +1099,15 @@ function ReactionStage({
     () =>
       Object.entries(counts)
         .flatMap(([symbol, count]) =>
-          Array.from({ length: Math.min(count, 2) }, (_, index) => ({
+          Array.from({ length: count }, (_, index) => ({
             symbol,
             index,
             total: count,
           })),
         )
-        .slice(0, 6),
+        .slice(0, 18),
     [counts],
   );
-  const stableKey = `${Object.entries(counts)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([symbol, count]) => `${symbol}${count}`)
-    .join('-')}-${result?.title ?? 'waiting'}`;
   return (
     <section
       className={`reaction-stage ${result ? `revealed reaction-${result.kind}` : ''}`}
@@ -995,35 +1115,58 @@ function ReactionStage({
     >
       <div className="reaction-stage-top">
         <div>
-          <p>4 · Reaction reveal</p>
+          <p>{mode === 'starter' ? 'Element finder' : 'Live atom ratio'}</p>
           <strong>
             {result
               ? resultLabel(result.kind)
               : prediction
-                ? 'Hypothesis locked—ready to reveal'
-                : 'Build and predict to wake up the reaction chamber'}
+                ? 'Ready to combine'
+                : Object.keys(counts).length >= 2
+                  ? 'Choose a prediction below'
+                  : atoms.length
+                    ? 'Choose another element'
+                    : 'Pick elements to fill the chamber'}
           </strong>
         </div>
-        <Badge>Particle picture · not to scale</Badge>
+        <Badge>{atoms.length} selected</Badge>
       </div>
-      <div className="reaction-chamber" key={stableKey} aria-hidden="true">
+      <div
+        className="reaction-chamber"
+        data-effects={conditions.join(' ')}
+        aria-hidden="true"
+      >
+        <div className="lab-effects">
+          {conditions.includes('oxygen') &&
+            Array.from({ length: 8 }, (_, i) => (
+              <i
+                key={i}
+                style={{
+                  left: 6 + 12 * i + '%',
+                  bottom: 6 + (i % 3) * 18 + '%',
+                  animationDelay: -i / 4 + 's',
+                }}
+              />
+            ))}
+          {conditions.includes('electricity') && <Zap size={36} />}
+        </div>
         <div className="reaction-inputs">
           {atoms.length ? (
             atoms.map((atom, index) => (
               <span
                 key={`${atom.symbol}-${atom.index}`}
-                style={{ '--atom-index': index } as React.CSSProperties}
+                style={{ '--atom-index': index % 3 } as React.CSSProperties}
                 className={`reaction-atom category-${elementBySymbol(atom.symbol)?.category}`}
               >
                 <b>{atom.symbol}</b>
-                {atom.index === 0 && atom.total > 2 && <i>×{atom.total}</i>}
               </span>
             ))
           ) : (
-            <span className="reaction-placeholder">Choose atoms</span>
+            <span className="reaction-placeholder">Choose elements</span>
           )}
         </div>
-        <span className="reaction-arrow">→</span>
+        <span className="reaction-arrow">
+          <Eye size={17} />
+        </span>
         <div className={`reaction-product ${result ? 'has-result' : ''}`}>
           {result ? (
             <>
@@ -1031,7 +1174,7 @@ function ReactionStage({
               <strong>
                 {result.formula ??
                   (result.kind === 'multiple'
-                    ? 'Many'
+                    ? '?'
                     : result.kind === 'unsupported'
                       ? '?'
                       : result.title)}
@@ -1057,6 +1200,23 @@ function ReactionStage({
           </div>
         )}
       </div>
+      <p className="px-4 py-3 text-xs text-slate-300" role="status">
+        {mode === 'starter'
+          ? 'Tiles pick element types. The example supplies the atom counts.'
+          : 'Counters set proportions. Switches are clues for some examples. Electricity shows a setting only.'}
+        {mode === 'expanded' &&
+          conditions.length > 0 &&
+          ' Selected · ' + conditions.join(' + ')}
+        {result?.ratio && (
+          <strong className="mt-2 block text-emerald-200">
+            {result.formula} ·{' '}
+            {Object.entries(result.ratio)
+              .map(([symbol, n]) => n + ' ' + symbol)
+              .join(' : ')}{' '}
+            by atom count
+          </strong>
+        )}
+      </p>
     </section>
   );
 }
@@ -1091,6 +1251,7 @@ function ResultCard({
     );
   const expected = predictionForKind(result.kind);
   const matched = prediction === expected;
+  const uncertain = result.kind === 'unsupported' || result.kind === 'possible';
   const icon =
     result.kind === 'compound' ? (
       <CheckCircle2 />
@@ -1111,15 +1272,21 @@ function ResultCard({
     >
       <CardContent className="p-5">
         <div className="prediction-verdict">
-          <span>{matched ? <Trophy /> : <Lightbulb />}</span>
+          <span>{matched && !uncertain ? <Trophy /> : <Lightbulb />}</span>
           <div>
             <strong>
-              {matched ? 'Great prediction!' : 'Good hypothesis!'}
+              {uncertain
+                ? 'Keep investigating'
+                : matched
+                  ? 'Great prediction!'
+                  : 'Good hypothesis!'}
             </strong>
             <small>
-              {matched
-                ? 'Your idea matched this reviewed outcome.'
-                : `The model found: ${predictionLabel(expected)}. Scientists learn from surprises.`}
+              {uncertain
+                ? 'There is not enough evidence to score your prediction.'
+                : matched
+                  ? 'Your idea matched this reviewed outcome.'
+                  : `The model found: ${predictionLabel(expected)}. Scientists learn from surprises.`}
             </small>
           </div>
         </div>
@@ -1138,6 +1305,16 @@ function ResultCard({
             </div>
           </div>
         </div>
+        {result.context && (
+          <p className="mt-3 text-sm text-cyan-100">{result.context}</p>
+        )}
+        {result.ratio && result.formula && (
+          <AtomQuiz
+            key={result.formula}
+            ratio={result.ratio}
+            formula={result.formula}
+          />
+        )}
         <Tabs defaultValue="quick" className="result-tabs mt-4">
           <TabsList aria-label="Explanation depth">
             <TabsTrigger value="quick">Quick answer</TabsTrigger>
@@ -1169,7 +1346,11 @@ function ResultCard({
           <TabsContent value="scientist">
             {result.equation ? (
               <div className="equation-box">
-                <span>Particle balance</span>
+                <span>
+                  {result.equation.includes('≙')
+                    ? 'Matching atom and charge counts · ≙ means equivalent counts'
+                    : 'Balanced example · compare atoms on both sides'}
+                </span>
                 <strong>{result.equation}</strong>
               </div>
             ) : (
@@ -1178,8 +1359,8 @@ function ResultCard({
               </p>
             )}
             <p className="mt-3 text-[11px] leading-5 text-slate-400">
-              Element selection shows a reviewed composition, not a safe
-              synthesis recipe or an exact molecular shape.
+              Count each kind of atom on both sides. Equal totals alone cannot
+              tell us whether a reaction will happen.
             </p>
           </TabsContent>
         </Tabs>
@@ -1287,6 +1468,64 @@ function Explanation({ label, text }: { label: string; text: string }) {
     </div>
   );
 }
+function AtomQuiz({
+  ratio,
+  formula,
+}: {
+  ratio: Record<string, number>;
+  formula: string;
+}) {
+  const [guess, setGuess] = useState<number | null>(null);
+  const [symbol, count] = Object.entries(ratio).sort((a, b) => b[1] - a[1])[0];
+  const answer = count * 2;
+  return (
+    <div className="quest-strip">
+      <div>
+        <strong>Double detective</strong>
+        <p>
+          Count the {symbol} atoms in two copies of the written formula{' '}
+          {formula}.
+        </p>
+        <p role="status">
+          {guess === null
+            ? 'Use the little numbers and check any brackets.'
+            : guess === answer
+              ? 'Solved! 2 × ' +
+                count +
+                ' = ' +
+                answer +
+                ' atoms of ' +
+                symbol +
+                '.'
+              : 'One copy has ' +
+                count +
+                ' of ' +
+                symbol +
+                '. Try doubling it.'}
+        </p>
+      </div>
+      <div className="flex gap-2">
+        {[count, answer, answer + 1]
+          .sort(
+            (a, b) =>
+              ((a + symbol.charCodeAt(0)) % 5) -
+              ((b + symbol.charCodeAt(0)) % 5),
+          )
+          .map((n) => (
+            <Button
+              key={n}
+              aria-pressed={guess === n}
+              variant={guess === n ? 'default' : 'outline'}
+              onClick={() => setGuess(n)}
+            >
+              {n}
+            </Button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
 function predictionForKind(kind: ChemistryKind): Prediction {
   return kind === 'possible' || kind === 'compound' ? 'compound' : kind;
 }
@@ -1302,11 +1541,12 @@ function outcomeFamily(result: ChemistryResult) {
   if (result.kind === 'mixture') return 'Alloy or mixture';
   if (result.kind === 'multiple') return 'Variable chemistry';
   if (result.kind === 'unsupported') return 'Open question';
+  if (/hydroxide|carbonate|hypochlorite/.test(title)) return 'Ionic compound';
   if (title.includes('oxide')) return 'Oxide';
   if (title.includes('sulfide')) return 'Sulfide';
   if (/fluoride|chloride|bromide|iodide/.test(title)) return 'Halide chemistry';
   if (/carbide|nitride/.test(title)) return 'Advanced material';
-  return 'Molecular compound';
+  return 'Compound';
 }
 function playRevealSound(kind: ChemistryKind) {
   const context = new window.AudioContext();
@@ -1332,10 +1572,10 @@ function playRevealSound(kind: ChemistryKind) {
 }
 function resultLabel(kind: ChemistryResult['kind']) {
   return {
-    compound: 'Compound formed',
-    possible: 'Possible with conditions',
+    compound: 'Compound example',
+    possible: 'Check the clues',
     mixture: 'Mixture or alloy',
-    multiple: 'More than one answer',
+    multiple: 'No single match',
     unsupported: 'No confident result',
   }[kind];
 }

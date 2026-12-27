@@ -112,7 +112,10 @@ export const SPECIES: SimulationSpecies[] = [
 ];
 
 export const GUIDED_SPECIES: Species[] = [
-  ...SPECIES,
+  ...SPECIES.map(
+    (item): Species =>
+      item.id === 'rabbit' ? { ...item, eats: [...item.eats, 'clover'] } : item,
+  ),
   {
     id: 'clover',
     name: 'Clover',
@@ -155,8 +158,8 @@ export const GUIDED_SPECIES: Species[] = [
   },
   {
     id: 'frog',
-    name: 'Frog',
-    role: 'omnivore',
+    name: 'Adult frog',
+    role: 'predator',
     description: 'Eats small animals and is eaten by larger predators.',
     eats: ['caterpillar'],
     color: '#2dd4bf',
@@ -232,7 +235,7 @@ export function starterAssessment(selected: GuidedSpeciesId[]) {
   if (!roles.has('predator')) {
     missing.push('a predator');
     reasons.push(
-      'A predator creates another feeding level and depends on animals lower in the web.',
+      'For this challenge, connect a predator to prey that has food.',
     );
   }
   if (!roles.has('decomposer')) {
@@ -242,7 +245,28 @@ export function starterAssessment(selected: GuidedSpeciesId[]) {
     );
   }
   const links = foodWebLinks(selected);
-  if (!missing.length && links.length >= 2)
+  // Every consumer needs a chain that starts at a selected producer.
+  const fed = new Set(
+    selected.filter((id) => speciesById(id)?.role === 'producer'),
+  );
+  for (let pass = 0; pass < selected.length; pass++) {
+    const size = fed.size;
+    for (const link of links) if (fed.has(link.from)) fed.add(link.to);
+    if (size === fed.size) break;
+  }
+  const unfed = selected.filter(
+    (id) => !fed.has(id) && speciesById(id)?.role !== 'decomposer',
+  );
+  for (const id of unfed) {
+    const consumer = speciesById(id)!;
+    reasons.push(
+      consumer.name +
+        ' needs a food path from a plant. Check for ' +
+        consumer.eats.map((food) => speciesById(food)?.name).join(' or ') +
+        '.',
+    );
+  }
+  if (!missing.length && !unfed.length)
     return {
       ready: true,
       title: 'A complete meadow food web!',
@@ -256,17 +280,13 @@ export function starterAssessment(selected: GuidedSpeciesId[]) {
     };
   return {
     ready: false,
-    title: 'Your food web needs another role',
+    title: missing.length ? 'Find the missing roles' : 'Bridge the food gap',
     summary: missing.length
       ? `The web is missing ${missing.join(', ')}.`
-      : 'The roles are present, but the organisms do not form enough feeding connections.',
+      : 'All four roles are here. Some animals still have no path to a plant.',
     missing,
     links,
-    reasons: missing.length
-      ? reasons
-      : [
-          'Choose organisms whose food relationships connect a producer to an eater and an eater to a predator.',
-        ],
+    reasons,
   };
 }
 
@@ -291,20 +311,29 @@ export function simulateSeason(
   );
   const habitatFactor = clamp(environment.habitat / 80, 0.2, 1.35);
   const next = {} as Populations;
+  // A proxy for litter supplied by normal turnover. Fungi cannot feed on their
+  // own living population. Recycling boosts available nutrients up to a limit.
+  const litter =
+    (populations.grass + populations.wildflowers) * 0.2 +
+    (populations.rabbit +
+      populations.mouse +
+      populations.fox +
+      populations.hawk) *
+      0.1;
+  const recycling =
+    Math.min(litter, populations.fungi) /
+    (18 + Math.min(litter, populations.fungi));
+  const soil = 0.6 + 0.6 * recycling;
 
   for (const species of SPECIES) {
     const population = populations[species.id];
     let capacity: number;
     let growthRate: number;
     if (species.role === 'producer') {
-      capacity = 115 * rainFactor * temperatureFactor * habitatFactor;
+      capacity = 115 * rainFactor * temperatureFactor * habitatFactor * soil;
       growthRate = 0.34;
     } else if (species.role === 'decomposer') {
-      const livingMatter = Object.values(populations).reduce(
-        (sum, value) => sum + value,
-        0,
-      );
-      capacity = livingMatter * 0.18 * rainFactor;
+      capacity = litter * rainFactor;
       growthRate = 0.2;
     } else {
       const food = species.eats.reduce((sum, id) => sum + populations[id], 0);
@@ -313,17 +342,22 @@ export function simulateSeason(
       growthRate = species.role === 'predator' ? 0.16 : 0.24;
     }
 
-    const crowdingChange =
-      population *
-      growthRate *
-      ((capacity - population) / Math.max(capacity, 12));
+    if (population === 0 || capacity === 0) {
+      // No immigration. Avoid rounding a starving last group into immortality.
+      next[species.id] = Math.floor(population * 0.65);
+      continue;
+    }
+    // Bounded density dependence, even after a sudden loss of habitat.
+    const supported =
+      (population * (1 + growthRate)) /
+      (1 + (growthRate * population) / capacity);
     const predators = SPECIES.filter((candidate) =>
       candidate.eats.includes(species.id),
     ).reduce((sum, candidate) => sum + populations[candidate.id], 0);
     const predation = population * predators * 0.0018;
     const climateStress = population * (1 - temperatureFactor) * 0.1;
     next[species.id] = Math.round(
-      clamp(population + crowdingChange - predation - climateStress, 0, 180),
+      clamp(supported - predation - climateStress, 0, 180),
     );
   }
   return next;
@@ -388,12 +422,22 @@ export function ecosystemInsights(populations: Populations) {
       tone: 'warning' as const,
       title: 'Heavy grazing pressure',
       explanation:
-        'Plant eaters are using plant food faster than it can easily recover.',
+        'There are many grazers for the available plants. Watch whether the plants recover next season.',
+    };
+  if (!populations.fungi || !predators || !plantEaters)
+    return {
+      tone: 'warning' as const,
+      title: 'A meadow role is missing',
+      explanation: !populations.fungi
+        ? 'Without fungi, fewer nutrients return to plants. Try restoring the fungi.'
+        : !plantEaters
+          ? 'Plants have no grazers left in this meadow.'
+          : 'With no predators, watch how grazing changes.',
     };
   if (livingSpecies <= 4)
     return {
       tone: 'warning' as const,
-      title: 'Biodiversity is shrinking',
+      title: 'Few populations are thriving',
       explanation:
         'Fewer kinds of organisms can make the food web less resilient to change.',
     };

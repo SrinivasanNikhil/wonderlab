@@ -18,6 +18,8 @@ export type ChemistryResult = {
   kind: ChemistryKind;
   title: string;
   formula?: string;
+  ratio?: Record<string, number>;
+  context?: string;
   equation?: string;
   summary: string;
   why: string;
@@ -96,7 +98,7 @@ export const ELEMENTS: Element[] = ELEMENT_NAMES.map(([symbol, name], index) => 
 const keyOf = (symbols: string[]) => [...symbols].sort().join('-');
 const ratio = (entries: Record<string, number>) => entries;
 
-const RULES: Rule[] = [
+export const RULES: readonly Rule[] = [
   rule(['H','O'],ratio({H:2,O:1}),'Water','H₂O','Hydrogen and oxygen atoms can share electrons to make water molecules.','Two hydrogen atoms fit around one oxygen atom.','Drinking water, oceans and living cells.','2H₂ + O₂ → 2H₂O',true,'Hydrogen and oxygen can react explosively; this is a model, not an experiment.'),
   rule(['Na','Cl'],ratio({Na:1,Cl:1}),'Sodium chloride','NaCl','A repeating ionic crystal forms rather than separate little NaCl molecules.','Sodium can give an electron to chlorine, creating oppositely charged ions.','Table salt and food preservation.','2Na + Cl₂ → 2NaCl',true,'Both starting elements are hazardous; never try this reaction.'),
   rule(['C','O'],ratio({C:1,O:2}),'Carbon dioxide','CO₂','One carbon bonds with two oxygen atoms.','With plenty of oxygen, carbon commonly reaches this fully oxidized form.','Plants use it in photosynthesis; it is also a greenhouse gas.','C + O₂ → CO₂',true),
@@ -104,7 +106,7 @@ const RULES: Rule[] = [
   rule(['Mg','O'],ratio({Mg:1,O:1}),'Magnesium oxide','MgO','Magnesium and oxygen form an ionic solid.','Magnesium loses two electrons while oxygen gains two.','Heat-resistant materials and some antacids.','2Mg + O₂ → 2MgO',true,'Burning magnesium is dangerously bright and hot.'),
   rule(['Ca','O'],ratio({Ca:1,O:1}),'Calcium oxide','CaO','Calcium oxide is an ionic solid sometimes called quicklime.','Calcium and oxygen balance their charges in a 1:1 ratio.','Cement and steelmaking.','2Ca + O₂ → 2CaO',true,'Calcium oxide reacts strongly with water and can cause burns.'),
   rule(['Al','O'],ratio({Al:2,O:3}),'Aluminium oxide','Al₂O₃','A tough oxide layer forms on aluminium surfaces.','Two aluminium ions balance three oxide ions.','Ceramics, abrasives and protective coatings.','4Al + 3O₂ → 2Al₂O₃',true),
-  rule(['Fe','O'],ratio({Fe:2,O:3}),'Iron(III) oxide','Fe₂O₃','This familiar iron oxide is a major part of rust.','Iron can form more than one oxide; oxygen and water affect which forms.','Iron ores, pigments and polishing compounds.','4Fe + 3O₂ → 2Fe₂O₃',true,undefined,['water','oxygen']),
+  rule(['Fe','O'],ratio({Fe:2,O:3}),'Iron(III) oxide','Fe₂O₃','Fe₂O₃ represents iron(III) oxide. Real rust is a mixture of hydrated iron oxides and oxyhydroxides.','Water and oxygen promote rusting. The formula here shows a simplified oxide, so water does not appear in the atom balance.','Iron ores, pigments and polishing compounds.','4Fe + 3O₂ → 2Fe₂O₃',true,undefined,['water','oxygen']),
   rule(['Cu','O'],ratio({Cu:1,O:1}),'Copper(II) oxide','CuO','Copper can combine with oxygen to make a dark solid.','Copper and oxygen form an ionic lattice in this simplified outcome.','Ceramics, pigments and chemical research.','2Cu + O₂ → 2CuO',true),
   rule(['Zn','O'],ratio({Zn:1,O:1}),'Zinc oxide','ZnO','Zinc and oxygen form a white solid.','Zinc ions and oxide ions balance in equal numbers.','Sunscreen, rubber and skin-care products.','2Zn + O₂ → 2ZnO',true),
   rule(['Si','O'],ratio({Si:1,O:2}),'Silicon dioxide','SiO₂','Silicon and oxygen build a giant network rather than separate molecules.','Each silicon connects through oxygen atoms in a strong structure.','Quartz, sand and glass.','Si + O₂ → SiO₂',true),
@@ -157,21 +159,22 @@ const RULES: Rule[] = [
   rule(['Cu','Cl'],ratio({Cu:1,Cl:2}),'Copper(II) chloride','CuCl₂','Copper and chlorine can form a blue-green ionic solid.','Copper has more than one oxidation state; this outcome uses copper(II).','Pigments, catalysts and teaching demonstrations run by professionals.','Cu + Cl₂ → CuCl₂',true,'Copper compounds can be harmful and chlorine is toxic.'),
   rule(['Fe','Cl'],ratio({Fe:1,Cl:3}),'Iron(III) chloride','FeCl₃','Iron and chlorine can form iron(III) chloride.','Iron has multiple oxidation states, so FeCl₂ is another possible product.','Water treatment, electronics and metal etching.','2Fe + 3Cl₂ → 2FeCl₃',true,'Iron(III) chloride is corrosive and chlorine is toxic.'),
   rule(['P','Cl'],ratio({P:1,Cl:3}),'Phosphorus trichloride','PCl₃','One phosphorus bonds with three chlorine atoms.','Phosphorus can form other chlorides too; this is one reviewed outcome.','Industrial chemical manufacturing under strict controls.','P₄ + 6Cl₂ → 4PCl₃',true,'Phosphorus trichloride is toxic, corrosive and reacts with water.'),
-  rule(['P','H'],ratio({P:1,H:3}),'Phosphine','PH₃','One phosphorus bonds with three hydrogen atoms.','Its shape resembles ammonia, but its chemistry is very different.','Semiconductor manufacturing under strict controls.','P₄ + 6H₂ → 4PH₃',true,'Phosphine is extremely toxic and flammable; this is only a learning model.'),
+  rule(['P','H'],ratio({P:1,H:3}),'Phosphine','PH₃','One phosphorus bonds with three hydrogen atoms.','Its shape resembles ammonia, but its chemistry is very different.','Semiconductor manufacturing under strict controls.','P₄ + 6H₂ ≙ 4PH₃',true,'Phosphine is extremely toxic and flammable; this is only a learning model.'),
   rule(['Ca','C','O'],ratio({Ca:1,C:1,O:3}),'Calcium carbonate','CaCO₃','These elements can be arranged as carbonate ions with calcium ions.','This shows a stable composition, not a direct recipe from the elements.','Chalk, limestone, shells and antacids.','Ca²⁺ + CO₃²⁻ → CaCO₃',false),
-  rule(['Na','O','H'],ratio({Na:1,O:1,H:1}),'Sodium hydroxide','NaOH','This is a possible stable compound containing the selected elements.','Element selection tells composition, not a safe synthesis route.','Soap making and industrial cleaning under controlled conditions.','Na⁺ + OH⁻ → NaOH',false,'Sodium hydroxide is strongly corrosive.'),
-  rule(['Ca','O','H'],ratio({Ca:1,O:2,H:2}),'Calcium hydroxide','Ca(OH)₂','One calcium combines with two hydroxide groups.','The atom counts match the compound’s charge-balanced structure.','Mortar, water treatment and soil management.','Ca²⁺ + 2OH⁻ → Ca(OH)₂',false,'Calcium hydroxide can irritate skin and eyes.'),
-  rule(['Na','Cl','O'],ratio({Na:1,Cl:1,O:1}),'Sodium hypochlorite','NaClO','These elements can form hypochlorite ions paired with sodium.','The selected atoms identify composition, not a direct preparation method.','Disinfection products when professionally formulated.','Na⁺ + ClO⁻ → NaClO',false,'Never mix cleaning products; dangerous gases can form.'),
+  rule(['Na','O','H'],ratio({Na:1,O:1,H:1}),'Sodium hydroxide','NaOH','This is a possible stable compound containing the selected elements.','Element selection tells composition, not a safe synthesis route.','Soap making and industrial cleaning under controlled conditions.','Na⁺ + OH⁻ ≙ NaOH',false,'Sodium hydroxide is strongly corrosive.'),
+  rule(['Ca','O','H'],ratio({Ca:1,O:2,H:2}),'Calcium hydroxide','Ca(OH)₂','One calcium combines with two hydroxide groups.','The atom counts match the compound’s charge-balanced structure.','Mortar, water treatment and soil management.','Ca²⁺ + 2OH⁻ ≙ Ca(OH)₂',false,'Calcium hydroxide can irritate skin and eyes.'),
+  rule(['Na','Cl','O'],ratio({Na:1,Cl:1,O:1}),'Sodium hypochlorite','NaClO','These elements can form hypochlorite ions paired with sodium.','The selected atoms identify composition, not a direct preparation method.','Disinfection products when professionally formulated.','Na⁺ + ClO⁻ ≙ NaClO',false,'Never mix cleaning products; dangerous gases can form.'),
 ];
 
 function rule(symbols: string[], atomRatio: Record<string, number>, title: string, formula: string, summary: string, why: string, uses: string, equation: string, starter = false, safety?: string, required?: Condition[]): Rule {
   return { key: keyOf(symbols), ratio: atomRatio, title, formula, summary, why, uses, equation, starter, safety, required, kind: 'compound' };
 }
 
-function normalizedRatio(counts: Record<string, number>) {
-  const values = Object.values(counts);
+export function normalizedRatio(counts: Record<string, number>) {
+  const values = Object.values(counts).filter(n=>n>0);
+  if (!values.length) return {};
   const divisor = values.reduce(gcd);
-  return Object.fromEntries(Object.entries(counts).map(([symbol, count]) => [symbol, count / divisor]));
+  return Object.fromEntries(Object.entries(counts).filter(([,n])=>n>0).map(([symbol, count]) => [symbol, count / divisor]));
 }
 
 function gcd(a: number, b: number): number {
@@ -188,9 +191,9 @@ export function evaluateChemistry(counts: Record<string, number>, mode: Chemistr
   if (symbols.length < 2) return { kind: 'unsupported', title: 'Choose more elements', summary: 'A combination needs at least two different elements.', why: 'Select another tile from the periodic table.', tryNext: 'Try hydrogen and oxygen.' };
   const key = keyOf(symbols);
 
-  if (key === keyOf(['Cu','Zn'])) return { kind: 'mixture', title: 'Brass alloy', formula: 'Cu + Zn', summary: 'Copper and zinc can mix into brass, an alloy rather than one fixed compound.', why: 'Metal atoms share a structure, but the proportions can vary.', uses: 'Musical instruments, fittings and decorations.' };
-  if (key === keyOf(['C','Fe'])) return { kind: 'mixture', title: 'Steel alloy', formula: 'Fe + C', summary: 'Small amounts of carbon can mix into iron to make steel.', why: 'Steel is a variable mixture with a metal structure, not a single molecule.', uses: 'Buildings, tools, vehicles and machines.' };
-  if (symbols.some((symbol) => SETS.noble.has(symbol))) return { kind: 'unsupported', title: 'Usually no reaction', summary: 'Noble gases already have very stable outer electron shells.', why: 'They rarely gain, lose or share electrons under ordinary conditions.', tryNext: 'Try sodium and chlorine to see electron transfer.' };
+  if (key === keyOf(['Cu','Zn'])) return { kind: 'mixture', title: 'Brass alloy', summary: 'Brass is an example of a copper and zinc alloy. Composition and processing affect what material you get.', why: 'Metal atoms share a structure, but the proportions can vary.', uses: 'Musical instruments, fittings and decorations.' };
+  if (key === keyOf(['C','Fe'])) return { kind: 'mixture', title: 'Iron and carbon', summary: 'Steel is an iron alloy containing a small amount of carbon. Picking these elements alone cannot identify steel.', why: 'Steel is a variable mixture with a metal structure, not a single molecule.', uses: 'Buildings, tools, vehicles and machines.' };
+  if (symbols.some((symbol) => SETS.noble.has(symbol))) return { kind: 'unsupported', title: 'Usually no reaction', summary: 'Noble gases are usually unreactive. Some, including xenon, do form compounds.', why: 'They rarely gain, lose or share electrons under ordinary conditions.', tryNext: 'Try sodium and chlorine to see electron transfer.' };
   if (key === keyOf(['C','H','O'])) return { kind: 'multiple', title: 'Thousands of possibilities', summary: 'Carbon, hydrogen and oxygen can make sugars, alcohols, acids and many other compounds.', why: 'Atom counts and structures matter. The three element names alone do not identify one product.', tryNext: 'Try a 1:4 carbon-to-hydrogen ratio without oxygen to explore methane.' };
   if (key === keyOf(['H','N','O'])) return { kind: 'multiple', title: 'Several families are possible', summary: 'These elements appear in nitric acid, ammonium compounds and many biological molecules.', why: 'Ratios, bonding structure and reaction conditions determine the product.', tryNext: 'Remove oxygen and try nitrogen with three hydrogen atoms.' };
 
@@ -200,11 +203,15 @@ export function evaluateChemistry(counts: Record<string, number>, mode: Chemistr
   const selected = mode === 'starter' ? candidates.find((candidate) => candidate.starter) ?? candidates[0] : candidates.find((candidate) => sameRatio(candidate.ratio, normalizedRatio(counts)));
   if (!selected) {
     const examples = candidates.map((candidate) => `${candidate.formula} uses ${Object.entries(candidate.ratio).map(([symbol, count]) => `${count} ${symbol}`).join(' + ')}`).join('; ');
-    return { kind: 'multiple', title: 'The ratio changes the product', summary: `This combination has reviewed products, but not at the selected ratio.`, why: examples, tryNext: `Adjust the atom counters to match one of those ratios.` };
+    return { kind: 'multiple', title: 'No formula match at this ratio', summary: `No single formula in this lab matches those proportions. A real sample could contain several substances or leftover ingredients.`, why: examples, tryNext: `Adjust the atom counters to match one of those ratios.` };
   }
-  const missing = selected.required?.filter((condition) => !conditions.includes(condition)) ?? [];
-  if (mode === 'expanded' && missing.length) return { ...selected, kind: 'possible', title: `${selected.title} needs more`, summary: `${selected.title} is possible in this model, but the selected setup is missing ${missing.join(' and ')}.`, why: selected.why, tryNext: `Turn on ${missing.join(' and ')} and combine again.` };
-  return { ...selected, kind: 'compound' };
+  const missing = selected.required?.filter(item => !conditions.includes(item)) ?? [];
+  const context = selected.formula === 'Fe₂O₃' ? 'The rust challenge looks for water and oxygen. Iron(III) oxide can also exist without water.'
+    : selected.formula === 'NH₃' ? 'The heat switch is only one clue. Industrial ammonia production also uses pressure and a catalyst.'
+    : selected.required?.length ? 'The challenge uses heat as a clue. It does not predict whether a reaction starts.'
+    : 'The switches do not change this formula lookup. Real conditions can change the products.';
+  if (mode === 'expanded' && missing.length) return { ...selected, context, kind: 'possible', title: selected.title+' · missing clues', summary: selected.summary+' Look for '+missing.join(' and ')+' in this scenario.', tryNext:'Switch on '+missing.join(' and ')+' to explore the scenario.' };
+  return { ...selected, context: mode === 'expanded' ? context : undefined, kind: 'compound' };
 }
 
 export function elementBySymbol(symbol: string) {

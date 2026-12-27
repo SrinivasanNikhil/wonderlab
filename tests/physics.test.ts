@@ -4,6 +4,9 @@ import test from 'node:test';
 import {
   EARTH_MASS_SOLAR,
   accelerations,
+  advanceSystem,
+  displayRadius,
+  orbitPreview,
   circularOrbitSpeed,
   centerMomentumFrame,
   createSolarSystem,
@@ -85,5 +88,69 @@ void test('extreme-mass systems can be recentered without changing relative moti
   const afterMomentum = systemMomentum(centered);
   const afterRelative = { x: centered[1].velocity.x - centered[0].velocity.x, y: centered[1].velocity.y - centered[0].velocity.y };
   assert.ok(Math.hypot(afterMomentum.x, afterMomentum.y) < 1e-15);
-  assert.deepEqual(afterRelative, beforeRelative);
+  assert.ok(distanceBetween(afterRelative, beforeRelative) < 1e-14);
+});
+
+void test('preview size reacts to mass and density without changing the model', () => {
+  const normal = displayRadius(5, 1, 1);
+  assert.ok(displayRadius(5, 0.25, 1) < normal);
+  assert.ok(displayRadius(5, 5, 1) > normal);
+  assert.ok(displayRadius(5, 1, 2) < normal);
+});
+
+void test('preview follows the new starting point and covers one circular orbit', () => {
+  for (const id of ['mercury', 'earth', 'neptune']) {
+    const system = createSolarSystem([id]);
+    for (const scale of [0.35, 1, 1.8]) {
+      const distance = distanceBetween(system[0].position, system[1].position) * scale;
+      const moved = moveBodyToOrbit(system, id, distance, 'circular');
+      const path = orbitPreview(moved, id, true);
+      assert.deepEqual(path[0], moved[1].position);
+      assert.ok(Math.abs(Math.hypot(path[0].x, path[0].y) - distance) < 1e-8);
+      assert.ok(distanceBetween(path[0], path[180]) > 1.95 * distance);
+      assert.ok(distanceBetween(path[0], path[360]) < 0.01 * distance);
+    }
+  }
+});
+
+void test('Newton: inertia, inverse-square acceleration and equal opposite forces', () => {
+  const [sun, earth] = createSolarSystem(['earth']);
+  const lone = stepSystem([earth], 2).bodies[0];
+  assert.deepEqual(lone.velocity, earth.velocity);
+  for (const axis of ['x', 'y'] as const) {
+    assert.equal(lone.position[axis], earth.position[axis] + 2 * earth.velocity[axis]);
+  }
+  const [a,b] = accelerations([sun, earth]);
+  const far = accelerations(moveBodyToOrbit([sun,earth], 'earth', 2, 'circular'))[1];
+  assert.ok(Math.abs(Math.hypot(b.x,b.y) - 4*Math.PI**2) < 1e-10);
+  for (const axis of ['x','y'] as const) {
+    assert.ok(Math.abs(b[axis] - 4*far[axis]) < 1e-10);
+    assert.ok(Math.abs(a[axis]*sun.mass + b[axis]*earth.mass) < 1e-14);
+  }
+});
+
+void test('Kepler: focus, equal swept areas and return time in eccentric relative orbits', () => {
+  for (const a of [0.5, 1, 2]) {
+    const e = 0.45;
+    const initial = createSolarSystem(['earth']);
+    const totalMass = initial[0].mass + initial[1].mass;
+    const radius = a*(1-e);
+    initial[1].position = {x:radius, y:0};
+    initial[1].velocity = {x:0,y:Math.sqrt(4*Math.PI**2 * totalMass*(1+e)/radius)};
+    initial[0].velocity = {x:0,y:0};
+    let state = centerMomentumFrame(initial);
+    const dt = Math.sqrt(a**3 / totalMass) / 4096;
+    let prior = {x:radius,y:0};
+    const areas = Array(8).fill(0);
+    for (let i=0; i<4096; i++) {
+      state = advanceSystem(state,dt,'none').bodies;
+      const x = state[1].position.x-state[0].position.x;
+      const y = state[1].position.y-state[0].position.y;
+      areas[Math.floor(i/512)] += (prior.x*y-prior.y*x)/2;
+      assert.ok(Math.abs(Math.hypot(x,y)+Math.hypot(x+2*a*e,y)-2*a) < 0.0001*a);
+      prior = {x,y};
+    }
+    assert.ok(Math.max(...areas)/Math.min(...areas)-1 < 0.00001);
+    assert.ok(Math.hypot(prior.x-radius,prior.y) < 0.0002*a);
+  }
 });

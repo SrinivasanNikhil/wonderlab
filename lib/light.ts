@@ -402,13 +402,8 @@ function deterministicScatter(direction: Point, objectId: string): Point {
   return rotate(direction, (sign * magnitudeDeg * Math.PI) / 180);
 }
 
-/**
- * Educational thin-lens approximation: the incoming bundle is treated as
- * locally collimated. A converging lens redirects the ray toward its focal
- * point on the outgoing optical axis; a negative focal length redirects it
- * away from the corresponding virtual focal point. This intentionally omits
- * lens thickness, aberration, and wavelength-dependent focal length.
- */
+// Paraxial thin lens: outgoing slope = incoming slope - ray height / f.
+// In particular, an oblique ray through the optical center stays straight.
 function thinLensDirection(
   incoming: Point,
   hitPoint: Point,
@@ -417,10 +412,32 @@ function thinLensDirection(
   let opticalAxis = mirrorNormal(lens);
   if (dot(opticalAxis, incoming) < 0) opticalAxis = scale(opticalAxis, -1);
   if (Math.abs(lens.focalLength) < EPSILON) return normalize(incoming);
-  const focalPoint = add(lens.center, scale(opticalAxis, lens.focalLength));
-  return lens.focalLength > 0
-    ? directionBetween(hitPoint, focalPoint)
-    : directionBetween(focalPoint, hitPoint);
+  const transverse = { x: -opticalAxis.y, y: opticalAxis.x };
+  const height = dot(subtract(hitPoint, lens.center), transverse);
+  const change = (-height * dot(incoming, opticalAxis)) / lens.focalLength;
+  return normalize(add(incoming, scale(transverse, change)));
+}
+
+export const SHADOW_START = 55;
+export function shadowGeometry(position: number) {
+  const sourceX = 95,
+    screenX = 690,
+    height = 64;
+  const center = (value: number) => 145 + value * 4.4;
+  const projected = (value: number) =>
+    (height * (screenX - sourceX)) / (center(value) - sourceX);
+  const initial = projected(SHADOW_START);
+  const size = projected(position);
+  return {
+    sourceX,
+    screenX,
+    height,
+    x: center(position),
+    size,
+    initial,
+    ratio: size / initial,
+    answer: size === initial ? 2 : size > initial ? 0 : 1,
+  };
 }
 
 /**
@@ -707,7 +724,9 @@ export function traceLightScene({
         segmentFrom: hit.point,
         direction: outgoing,
         color,
-        intensity: ray.intensity * (colors.length > 1 ? 0.32 : 0.96),
+        intensity:
+          (ray.intensity * (refraction.totalInternalReflection ? 1 : 0.96)) /
+          colors.length,
         medium: refraction.totalInternalReflection ? ray.medium : nextMedium,
         prismId: refraction.totalInternalReflection
           ? ray.prismId
@@ -898,5 +917,36 @@ export function describeMaterial(material: MaterialId) {
     term: 'Opaque',
     transmission: 0,
     summary: 'It blocks the light, creating a shadow behind it.',
+  };
+}
+
+// The same vertices drive both the draggable prism and its ray intersections.
+export function guidedPrism(position: Point, angle: number, color: LightColor) {
+  const theta = (angle * Math.PI) / 180;
+  const points = [
+    [-58, 60],
+    [0, -70],
+    [58, 60],
+  ].map(([x, y]) => ({
+    x: position.x + x * Math.cos(theta) - y * Math.sin(theta),
+    y: position.y + x * Math.sin(theta) + y * Math.cos(theta),
+  }));
+  const trace = traceLightScene({
+    source: { origin: { x: 94, y: 210 }, direction: { x: 1, y: 0 }, color },
+    objects: [{ kind: 'prism', id: 'glass', points, medium: 'glass' }],
+    bounds: { x: 0, y: 0, width: 690, height: 400 },
+    maxBounces: 12,
+    maxSplits: 1,
+    maxDistance: 2400,
+  });
+  const spots = trace.terminations.filter(
+    ({ point }) =>
+      Math.abs(point.x - 690) < 0.01 && point.y >= 55 && point.y <= 345,
+  );
+  return {
+    ...trace,
+    points,
+    spots,
+    entered: trace.hits.some((hit) => hit.transition === 'entry'),
   };
 }

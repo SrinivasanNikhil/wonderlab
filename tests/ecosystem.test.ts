@@ -94,3 +94,68 @@ void test('insights flag a food web with almost no producer energy', () => {
   const depleted = { ...DEFAULT_POPULATIONS, grass: 2, wildflowers: 1 };
   assert.equal(ecosystemInsights(depleted).tone, 'danger');
 });
+
+void test('two feeding links without a plant-to-predator path cannot win', () => {
+  const web = starterAssessment([
+    'grass',
+    'rabbit',
+    'caterpillar',
+    'frog',
+    'fungi',
+  ]);
+  assert.equal(web.links.length, 2);
+  assert.equal(web.ready, false);
+  assert.match(web.reasons.join(' '), /Caterpillar/);
+  assert.equal(
+    starterAssessment(['clover', 'caterpillar', 'frog', 'snake', 'fungi'])
+      .ready,
+    true,
+  );
+  assert.equal(
+    starterAssessment(['grass', 'rabbit', 'fox', 'fungi', 'owl']).ready,
+    false,
+  );
+});
+
+void test('no prey means even a small predator population eventually dies out', () => {
+  const starved = simulateSeasons(
+    { ...DEFAULT_POPULATIONS, rabbit: 0, mouse: 0 },
+    DEFAULT_ENVIRONMENT,
+    10,
+  ).at(-1)!;
+  assert.equal(starved.fox + starved.hawk + starved.rabbit + starved.mouse, 0);
+  assert.notEqual(ecosystemInsights(starved).tone, 'healthy');
+});
+
+void test('fungi need other organic matter and support nutrient recycling', () => {
+  const barren = Object.fromEntries(
+    SPECIES.map((s) => [s.id, s.id === 'fungi' ? 10 : 0]),
+  ) as Populations;
+  assert.equal(
+    simulateSeasons(barren, DEFAULT_ENVIRONMENT, 10).at(-1)!.fungi,
+    0,
+  );
+  const noFungi = { ...DEFAULT_POPULATIONS, fungi: 0 };
+  const deprived = simulateSeason(noFungi, DEFAULT_ENVIRONMENT);
+  assert.ok(
+    deprived.grass <
+      simulateSeason(DEFAULT_POPULATIONS, DEFAULT_ENVIRONMENT).grass,
+  );
+  assert.equal(deprived.fungi, 0);
+  assert.notEqual(ecosystemInsights(noFungi).tone, 'healthy');
+});
+
+void test('Meadow Keeper is attainable and drought changes the outcome', () => {
+  const wins = (p: Populations) =>
+    p.grass >= 65 && Object.values(p).every((n) => n >= 5);
+  assert.ok(
+    simulateSeasons(DEFAULT_POPULATIONS, DEFAULT_ENVIRONMENT, 3).every(wins),
+  );
+  assert.ok(
+    !simulateSeasons(
+      DEFAULT_POPULATIONS,
+      { ...DEFAULT_ENVIRONMENT, rainfall: 20 },
+      3,
+    ).every(wins),
+  );
+});

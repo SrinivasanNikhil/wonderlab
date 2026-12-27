@@ -17,11 +17,16 @@ import {
 type NotebookContextValue = {
   notebook: NotebookState;
   ready: boolean;
+  storageError: boolean;
   createProfile: (nickname: string, avatar: string) => void;
   chooseProfile: (profileId: string) => void;
-  saveExperiment: (draft: NotebookEntryDraft) => void;
+  saveExperiment: (draft: NotebookEntryDraft) => string;
   deleteExperiment: (entryId: string) => void;
-  updateReflection: (entryId: string, reflection: string) => void;
+  updateNote: (
+    entryId: string,
+    field: 'observation' | 'reflection',
+    text: string,
+  ) => void;
   importNotebook: (text: string) => void;
   eraseActiveProfile: () => void;
 };
@@ -36,6 +41,7 @@ export function ScienceNotebookProvider({
   const [notebook, setNotebook] = useState<NotebookState>(
     createStarterNotebook,
   );
+  const [storageError, setStorageError] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -43,18 +49,20 @@ export function ScienceNotebookProvider({
       .then((saved) => {
         if (saved) setNotebook(saved);
       })
-      .catch(() => undefined)
+      .catch(() => setStorageError(true))
       .finally(() => setReady(true));
   }, []);
 
   useEffect(() => {
-    if (ready) void saveNotebook(notebook).catch(() => undefined);
-  }, [notebook, ready]);
+    if (ready && !storageError)
+      void saveNotebook(notebook).catch(() => setStorageError(true));
+  }, [notebook, ready, storageError]);
 
   const value = useMemo<NotebookContextValue>(
     () => ({
       notebook,
       ready,
+      storageError,
       createProfile: (nickname, avatar) =>
         setNotebook((current) => {
           const profile = makeProfile(
@@ -74,25 +82,25 @@ export function ScienceNotebookProvider({
             ? { ...current, activeProfileId }
             : current,
         ),
-      saveExperiment: (draft) =>
+      saveExperiment: (draft) => {
+        const entry = makeEntry(notebook.activeProfileId, draft);
         setNotebook((current) => ({
           ...current,
-          entries: [
-            ...current.entries,
-            makeEntry(current.activeProfileId, draft),
-          ].slice(-500),
-        })),
+          entries: [...current.entries, entry].slice(-500),
+        }));
+        return entry.id;
+      },
       deleteExperiment: (entryId) =>
         setNotebook((current) => ({
           ...current,
           entries: current.entries.filter((entry) => entry.id !== entryId),
         })),
-      updateReflection: (entryId, reflection) =>
+      updateNote: (entryId, field, text) =>
         setNotebook((current) => ({
           ...current,
           entries: current.entries.map((entry) =>
             entry.id === entryId
-              ? { ...entry, reflection: reflection.slice(0, 500) }
+              ? { ...entry, [field]: text.slice(0, 500) }
               : entry,
           ),
         })),
@@ -116,11 +124,20 @@ export function ScienceNotebookProvider({
           };
         }),
     }),
-    [notebook, ready],
+    [notebook, ready, storageError],
   );
 
   return (
     <NotebookContext.Provider value={value}>
+      {storageError && (
+        <p
+          role="alert"
+          className="bg-amber-100 p-3 text-center text-sm text-amber-950"
+        >
+          Notebook storage unavailable. New entries last only on this page. Copy
+          important results before leaving.
+        </p>
+      )}
       {children}
     </NotebookContext.Provider>
   );

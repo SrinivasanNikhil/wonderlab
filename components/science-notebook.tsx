@@ -1,4 +1,5 @@
 'use client';
+import { changes, recoverSetup } from '@/lib/replay';
 
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -20,7 +21,12 @@ import { StaticLink } from '@/components/static-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import type { NotebookEntry, NotebookLab } from '@/lib/notebook';
+import { Observation } from './save-experiment-button';
+import {
+  compareTrials,
+  type NotebookEntry,
+  type NotebookLab,
+} from '@/lib/notebook';
 
 const AVATARS = ['🚀', '🔬', '🦊', '🪐', '🌱', '⚗️'];
 const LABS: Record<
@@ -40,7 +46,7 @@ export function ScienceNotebook() {
     createProfile,
     chooseProfile,
     deleteExperiment,
-    updateReflection,
+    updateNote,
     importNotebook,
     eraseActiveProfile,
   } = useScienceNotebook();
@@ -96,7 +102,7 @@ export function ScienceNotebook() {
 
   const readImport = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > 1_000_000) {
+    if (file.size > 8_000_000) {
       setMessage('That file is too large to be a Wonderlab notebook.');
       return;
     }
@@ -125,7 +131,10 @@ export function ScienceNotebook() {
           <div>
             <Badge>My discoveries</Badge>
             <h1>{activeProfile?.nickname}&apos;s Science Notebook</h1>
-            <p>Save what you tried, what happened, and what surprised you.</p>
+            <p>
+              Predict in a lab. Save a trial. Write what you saw and compare it
+              with another.
+            </p>
           </div>
           <span className="notebook-device-badge">
             <ShieldCheck /> Saved only on this device
@@ -142,7 +151,11 @@ export function ScienceNotebook() {
                     <button
                       key={profile.id}
                       aria-pressed={profile.id === activeProfile?.id}
-                      onClick={() => chooseProfile(profile.id)}
+                      onClick={() => {
+                        setConfirmErase(false);
+                        setMessage('');
+                        chooseProfile(profile.id);
+                      }}
                     >
                       <span
                         style={{
@@ -162,6 +175,7 @@ export function ScienceNotebook() {
                     onSubmit={(event) => {
                       event.preventDefault();
                       createProfile(nickname, avatar);
+                      setConfirmErase(false);
                       setNickname('');
                       setMessage('New explorer ready—no account needed!');
                     }}
@@ -284,8 +298,10 @@ export function ScienceNotebook() {
                 <span>Labs explored</span>
               </div>
               <div>
-                <strong>{notebook.profiles.length}</strong>
-                <span>Local explorers</span>
+                <strong>
+                  {entries.filter((e) => e.observation.trim()).length}
+                </strong>
+                <span>Observations</span>
               </div>
             </div>
             {message && <output className="notebook-message">{message}</output>}
@@ -294,14 +310,16 @@ export function ScienceNotebook() {
                 <p className="notebook-eyebrow">Experiment collection</p>
                 <h2 id="discoveries-heading">Saved discoveries</h2>
               </div>
-              <StaticLink href={LABS.space.href}>Explore a lab</StaticLink>
             </div>
 
             {entries.length ? (
-              <div className="notebook-entry-grid">
-                {entries.map((entry) => (
+              <Collection
+                key={activeProfile.id}
+                entries={entries}
+                renderEntry={(entry, compare) => (
                   <ExperimentCard
                     key={entry.id}
+                    compare={compare}
                     entry={entry}
                     confirmDelete={confirmDelete === entry.id}
                     onAskDelete={() => setConfirmDelete(entry.id)}
@@ -312,19 +330,19 @@ export function ScienceNotebook() {
                       setMessage('Discovery removed from this device.');
                     }}
                     onReflection={(reflection) =>
-                      updateReflection(entry.id, reflection)
+                      updateNote(entry.id, 'reflection', reflection)
                     }
                   />
-                ))}
-              </div>
+                )}
+              />
             ) : (
               <Card className="notebook-empty border-0 py-0 ring-1 ring-white/8">
                 <CardContent className="p-8 text-center">
                   <BookOpen />
                   <h2>Your notebook is ready for its first discovery!</h2>
                   <p>
-                    Try an experiment, make a prediction, and save what
-                    happened.
+                    Choose a lab. Save your first result, change one thing, then
+                    save again to compare.
                   </p>
                   <div>
                     {(Object.keys(LABS) as NotebookLab[]).map((lab) => (
@@ -344,6 +362,7 @@ export function ScienceNotebook() {
 }
 
 function ExperimentCard({
+  compare,
   entry,
   confirmDelete,
   onAskDelete,
@@ -351,6 +370,7 @@ function ExperimentCard({
   onDelete,
   onReflection,
 }: {
+  compare?: () => void;
   entry: NotebookEntry;
   confirmDelete: boolean;
   onAskDelete: () => void;
@@ -395,28 +415,45 @@ function ExperimentCard({
         </dl>
         {!!Object.keys(entry.details).length && (
           <div className="notebook-detail-chips">
-            {Object.entries(entry.details)
-              .slice(0, 5)
-              .map(([label, value]) => (
-                <span key={label}>
-                  <small>{label}</small>
-                  {value}
-                </span>
-              ))}
+            {Object.entries(entry.details).map(([label, value]) => (
+              <span key={label}>
+                <small>{label}</small>
+                {value}
+              </span>
+            ))}
           </div>
         )}
+        <Observation id={entry.id} value={entry.observation} />
         <label className="notebook-reflection">
-          <span>What surprised you?</span>
+          <span>What did you learn?</span>
           <textarea
-            defaultValue={entry.reflection}
+            value={entry.reflection}
             maxLength={500}
-            placeholder="I noticed that…"
-            onBlur={(event) => onReflection(event.target.value)}
+            placeholder="My prediction matched because… or I was surprised by…"
+            onChange={(event) => onReflection(event.target.value)}
           />
-          <small>Your thought saves when you leave this box.</small>
+          <small>Notes save as you type.</small>
         </label>
         <div className="notebook-entry-actions">
-          <StaticLink href={lab.href}>Try another</StaticLink>
+          <div>
+            {recoverSetup(entry) ? (
+              <StaticLink
+                href={lab.href + '#reopen=' + encodeURIComponent(entry.id)}
+              >
+                Reopen experiment
+              </StaticLink>
+            ) : (
+              <StaticLink href={lab.href}>Try another</StaticLink>
+            )}
+            {compare && (
+              <button onClick={compare}>Compare with original</button>
+            )}
+            {!entry.setup && (
+              <small className="block text-slate-300">
+                Older trial · Some settings may be missing
+              </small>
+            )}
+          </div>
           {confirmDelete ? (
             <span>
               <button onClick={onKeep}>Keep</button>
@@ -433,6 +470,220 @@ function ExperimentCard({
   );
 }
 
+function Collection({
+  entries,
+  renderEntry,
+}: {
+  entries: NotebookEntry[];
+  renderEntry: (entry: NotebookEntry, compare?: () => void) => React.ReactNode;
+}) {
+  const initial = entries.find(
+    (e) => window.location.hash === '#pair=' + encodeURIComponent(e.id),
+  );
+  const [target, setTarget] = useState(initial);
+  const startLab =
+    target?.lab ??
+    entries.find(
+      (e) =>
+        typeof window !== 'undefined' &&
+        window.location.hash === '#compare-' + e.lab,
+    )?.lab;
+  const [filter, setFilter] = useState<NotebookLab | 'all'>(startLab ?? 'all');
+  const [comparing, setComparing] = useState(!!startLab);
+  const shown = entries.filter((e) => filter === 'all' || filter === e.lab);
+  const labs = (Object.keys(LABS) as NotebookLab[]).filter((l) =>
+    entries.some((e) => e.lab === l),
+  );
+  return (
+    <>
+      <div className="trial-tools">
+        <fieldset aria-label="Filter by lab">
+          {(['all', ...labs] as const).map((l) => (
+            <button
+              key={l}
+              aria-pressed={filter === l}
+              onClick={() => setFilter(l)}
+            >
+              {l === 'all' ? 'All labs' : LABS[l].name}
+            </button>
+          ))}
+        </fieldset>
+        <button
+          aria-pressed={comparing}
+          onClick={() => setComparing(!comparing)}
+        >
+          {comparing ? 'Show cards' : 'Compare trials'}
+        </button>
+      </div>
+      {!shown.length ? (
+        <button onClick={() => setFilter('all')}>Show all discoveries</button>
+      ) : comparing ? (
+        <Comparison key={filter} entries={shown} target={target} />
+      ) : (
+        <div className="notebook-entry-grid">
+          {shown.map((entry) =>
+            renderEntry(
+              entry,
+              entry.originalId &&
+                entries.some(
+                  (e) => e.id === entry.originalId && e.lab === entry.lab,
+                )
+                ? () => {
+                    setFilter(entry.lab);
+                    setTarget(entry);
+                    setComparing(true);
+                    window.scrollTo(0, 0);
+                  }
+                : undefined,
+            ),
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Comparison({
+  entries,
+  target,
+}: {
+  entries: NotebookEntry[];
+  target?: NotebookEntry;
+}) {
+  const [first, pickFirst] = useState('');
+  const [second, pickSecond] = useState(target?.id ?? '');
+  const { updateNote } = useScienceNotebook();
+  const b = entries.find((e) => e.id === second) ?? entries[0];
+  const others = entries.filter((e) => e.id !== b.id);
+  const a =
+    others.find((e) => e.id === (first || b.originalId)) ??
+    others.find((e) => e.lab === b.lab && e.question === b.question) ??
+    others.find((e) => e.lab === b.lab) ??
+    others[0];
+  if (!a)
+    return (
+      <div className="trial-compare">
+        Save one more trial. Change just one thing and watch what happens.{' '}
+        <StaticLink
+          href={LABS[b.lab].href + '#reopen=' + encodeURIComponent(b.id)}
+        >
+          Try {LABS[b.lab].name} again
+        </StaticLink>
+      </div>
+    );
+  const rows = compareTrials(a, b);
+  const baseline = recoverSetup(a);
+  const delta =
+    baseline && b.setup && baseline.kind === b.setup.kind
+      ? changes(baseline, b.setup)
+      : [];
+  const linked =
+    a.lab === b.lab &&
+    rows.some((row) => row.left !== undefined && row.right !== undefined);
+  const row = (
+    label: string,
+    left?: string,
+    right?: string,
+    changed = false,
+  ) => (
+    <div className={changed ? 'different' : ''}>
+      <strong>
+        {label}
+        {changed ? ' · Changed' : ''}
+      </strong>
+      <div className="trial-pair">
+        <span>{left || '—'}</span>
+        <span>{right || '—'}</span>
+      </div>
+    </div>
+  );
+  return (
+    <section className="trial-compare" aria-label="Compare two experiments">
+      <h3>Spot the difference</h3>
+      <p>
+        Pick two trials. Look for one change that might explain what happened.
+      </p>
+      <div className="trial-pair">
+        {[a, b].map((item, index) => (
+          <label key={index}>
+            Trial {index ? 'B' : 'A'}
+            {b.originalId === a.id ? (index ? ' · Rerun' : ' · Original') : ''}
+            <select
+              value={item.id}
+              onChange={(e) => {
+                const id = e.target.value;
+                if (index) {
+                  pickFirst(id === a.id ? b.id : a.id);
+                  pickSecond(id);
+                } else {
+                  pickSecond(id === b.id ? a.id : b.id);
+                  pickFirst(id);
+                }
+              }}
+            >
+              {entries.map((e, i) => (
+                <option value={e.id} key={e.id}>
+                  #{entries.length - i} · {LABS[e.lab].name} · {e.title}
+                </option>
+              ))}
+            </select>
+            <b>{item.title}</b>
+          </label>
+        ))}
+      </div>
+      {b.originalId === a.id && (
+        <div className="rerun-result">
+          <strong>
+            {delta.length === 1
+              ? 'One variable changed'
+              : delta.length
+                ? delta.length + ' changes'
+                : 'Same starting settings'}
+            {!a.setup ? ' · Based on available settings' : ''}
+          </strong>
+          {delta.map((d) => (
+            <p key={d.key}>
+              {d.key} · {d.from} to {d.to}
+            </p>
+          ))}
+          <StaticLink
+            href={LABS[a.lab].href + '#reopen=' + encodeURIComponent(a.id)}
+          >
+            Try the original again
+          </StaticLink>
+        </div>
+      )}
+      {!linked && (
+        <p>
+          These trials use different measurements. Try two runs of the same
+          activity for a closer match.
+        </p>
+      )}
+      {row('What I tested', a.question, b.question)}
+      {row('My prediction', a.prediction, b.prediction)}
+      {rows.map((r) => (
+        <div key={r.label}>
+          {row(r.label, r.left, r.right, linked && r.changed)}
+        </div>
+      ))}
+      {row('What happened', a.result, b.result)}
+      <div className="trial-pair">
+        {[a, b].map((item) => (
+          <Observation key={item.id} id={item.id} value={item.observation} />
+        ))}
+      </div>
+      <label className="trial-field">
+        <strong>What did you learn? · Saved with trial B</strong>
+        <textarea
+          value={b.reflection}
+          maxLength={500}
+          placeholder="When I changed… I noticed… Next time I would…"
+          onChange={(e) => updateNote(b.id, 'reflection', e.target.value)}
+        />
+      </label>
+    </section>
+  );
+}
 function NotebookHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/8 bg-[#090d26]/90 backdrop-blur-xl">

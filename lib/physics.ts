@@ -77,9 +77,8 @@ export function createSolarSystem(planetIds?: string[]): Body[] {
       visualRadius: Math.max(3.2, Math.min(10, 3 + Math.sqrt(planet.radiusEarth) * 1.75)),
     } satisfies Body;
   });
-  const momentum = planets.reduce((sum, planet) => ({ x: sum.x + planet.mass * planet.velocity.x, y: sum.y + planet.mass * planet.velocity.y }), { x: 0, y: 0 });
-  sun.velocity = { x: -momentum.x / sun.mass, y: -momentum.y / sun.mass };
-  return [sun, ...planets];
+  // Velocities above are relative to the Sun. Shift every body equally.
+  return centerMomentumFrame([sun, ...planets]);
 }
 
 export function circularOrbitSpeed(primaryMass: number, orbitingMass: number, radiusAU: number) {
@@ -243,6 +242,55 @@ export function predictPath(input: Body[], bodyId: string, dtYears: number, step
     const body = bodies.find((candidate) => candidate.id === bodyId);
     if (!body) break;
     path.push(cloneVec(body.position));
+  }
+  return path;
+}
+
+// Compress the range for display only. Keep each planet's baseline recognizable.
+export function displayRadius(base: number, massScale: number, densityRatio: number) {
+  const relativeRadius = Math.cbrt(massScale / densityRatio);
+  const size = (base + 3) * Math.pow(relativeRadius, 0.85);
+  return size <= 16 ? Math.max(3, size) : 16 + 3 * Math.log(size / 16);
+}
+
+// Resolve the shortest local gravitational timescale, including close approaches.
+// If a frame runs out of steps, advance the clock only by the integrated time.
+export function advanceSystem(input: Body[], years: number, mode: CollisionMode, budget = 160) {
+  let bodies = input;
+  let elapsed = 0;
+  let events: CollisionEvent[] = [];
+  for (let step = 0; step < budget && elapsed < years; step++) {
+    let dt = years - elapsed;
+    for (let i = 0; i < bodies.length; i++) {
+      for (let j = i + 1; j < bodies.length; j++) {
+        const a = bodies[i], b = bodies[j];
+        const r = Math.max(1e-7, distanceBetween(a.position, b.position));
+        dt = Math.min(dt, orbitalPeriod(a.mass, b.mass, r) / 1024);
+      }
+    }
+    const result = stepSystem(bodies, dt, mode);
+    elapsed += dt;
+    bodies = result.bodies;
+    events = result.events;
+    if (events.length) break;
+  }
+  return { bodies, elapsed, events };
+}
+
+export function orbitPreview(input: Body[], id: string, singlePlanet: boolean, mode: CollisionMode = 'merge') {
+  let bodies = input;
+  const planet = bodies.find(body => body.id === id);
+  const sun = bodies.find(body => body.id === 'sun');
+  if (!planet || !sun) return [];
+  const period = orbitalPeriod(sun.mass, planet.mass, distanceBetween(sun.position, planet.position));
+  const interval = Math.min(period / 360, singlePlanet ? Infinity : 0.001);
+  const path = [{ ...planet.position }];
+  for (let i = 0; i < 360; i++) {
+    const result = advanceSystem(bodies, interval, mode, 12);
+    bodies = result.bodies;
+    const body = bodies.find(item => item.id === id);
+    if (!body || result.events.length) break;
+    path.push({ ...body.position });
   }
   return path;
 }
