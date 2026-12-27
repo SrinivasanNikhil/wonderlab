@@ -255,6 +255,7 @@ function SolarActivity() {
   };
 
   const resetControls = (planetId = selectedId) => {
+    setIdea('');
     const nextPreset =
       PLANET_PRESETS.find((planet) => planet.id === planetId) ??
       PLANET_PRESETS[2];
@@ -484,7 +485,7 @@ function SolarActivity() {
                 <Telescope /> {overview ? 'Focus' : 'Wide view'}
               </Button>
             </div>
-            <div className="absolute inset-x-0 top-16 bottom-28">
+            <div className="orbit-window absolute inset-x-0 top-16 bottom-28">
               <OrbitCanvas
                 bodies={bodies}
                 selectedId={selectedId}

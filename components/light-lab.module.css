@@ -70,7 +70,7 @@
   color: #a5f3fc !important;
 }
 .shell {
-  max-width: 1500px;
+  max-width: 1740px;
   margin: auto;
   padding: 20px 24px 56px;
 }
@@ -277,7 +277,7 @@
 }
 .workbench {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.72fr);
+  grid-template-columns: minmax(0, 1fr) clamp(310px, 24vw, 380px);
   gap: 14px;
 }
 .stageCard,
@@ -345,13 +345,13 @@
   border: 1px solid rgba(103, 232, 249, 0.11);
   border-radius: 22px;
   background: #070b1d;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
 }
-.stage svg {
+.stage > svg {
   display: block;
   width: 100%;
   height: auto;
-  min-height: 360px;
+  aspect-ratio: 760/400;
 }
 .stage text {
   fill: #a8b4d0;
@@ -1101,7 +1101,7 @@
   .safety {
     align-self: stretch;
   }
-  .stage svg {
+  .stage > svg {
     min-height: 0;
   }
   .heroMark {
@@ -1143,7 +1143,7 @@
   .stageToggles {
     justify-content: flex-start;
   }
-  .stage svg {
+  .stage > svg {
     min-width: 0;
     min-height: 0;
   }
@@ -1193,8 +1193,138 @@
 }
 
 @media (min-width: 1100px) {
-  .modeSwitcher {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .modeSwitcher {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
-@media (max-width:1099px) {
-  .modeSwitcher {grid-template-columns:1fr}
+@media (max-width: 1099px) {
+  .modeSwitcher {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fineControl {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  color: #d5e8ff;
+  font-size: 14px;
+  font-weight: 650;
+}
+.fineControl span::first-letter {
+  text-transform: uppercase;
+}
+.fineControl b {
+  color: #67e8f9;
+  font-variant-numeric: tabular-nums;
+}
+.fineControl input {
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  accent-color: #67e8f9;
+  cursor: pointer;
+}
+.stage .guidedOptic,
+.stage .draggable,
+.stage .source {
+  touch-action: none;
+}
+.stageToggles button,
+.choiceStrip button,
+.selectedSummary button {
+  min-height: 44px;
+  font-size: 14px;
+}
+.opticGrid button {
+  font-size: 13px;
+}
+@media (max-width: 700px) {
+  .opticGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .opticGrid button {
+    min-width: 0;
+    padding-inline: 1px;
+    font-size: 12px;
+  }
+  .stageHeading p,
+  .moveHint {
+    font-size: 14px;
+  }
+}
+
+.stageCard,
+.sideColumn,
+.stageCard > [data-slot='card-content'] {
+  min-width: 0;
+}
+.stageCard {
+  align-self: start;
+  padding-block: 0;
+}
+.stageHeading {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.stageToggles {
+  justify-content: flex-start;
+}
+.stageCard .stageToggles button {
+  padding: 6px 9px;
+}
+.workbench[data-wide='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workbench[data-wide='true'] .stage {
+  overflow-x: auto;
+  touch-action: pan-x pan-y pinch-zoom;
+  scrollbar-color: #64748b #101631;
+}
+.panHint {
+  display: none;
+  color: #b9eafa;
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+@media (min-width: 701px) {
+  .workbench[data-wide='true'] .sideColumn {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1024px) {
+  .stageCard .stage {
+    margin-inline: -14px;
+  }
+  .workbench[data-wide='true'] .stage > svg {
+    width: 130%;
+    min-width: 605px;
+  }
+  .panHint {
+    display: block;
+  }
+  .stage text {
+    font-size: 15px;
+  }
+}
+@media (max-width: 700px) {
+  .stageCard .stage {
+    margin-inline: -21px;
+    border-radius: 14px;
+  }
+  .stageCard > [data-slot='card-content'] {
+    padding: 14px 10px;
+  }
+  .stageCard .stageToggles button {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+  .stageToggles {
+    gap: 5px;
+  }
+  .stage text {
+    font-size: 17px;
+  }
 }

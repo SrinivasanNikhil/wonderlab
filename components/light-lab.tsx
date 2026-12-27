@@ -9,6 +9,8 @@ import {
   FlaskConical,
   Glasses,
   Lightbulb,
+  Maximize2,
+  Minimize2,
   Move,
   Orbit,
   Play,
@@ -222,6 +224,7 @@ function Activity() {
     restored?.prismPosition ?? { x: 500, y: 210 },
   );
   const [showLabels, setShowLabels] = useState(true);
+  const [wide, setWide] = useState(false);
   const [showPaths, setShowPaths] = useState(true);
   const mission = MISSIONS[missionIndex];
 
@@ -359,7 +362,7 @@ function Activity() {
               ))}
             </div>
 
-            <div className={styles.workbench}>
+            <div className={styles.workbench} data-wide={wide}>
               <Card className={styles.stageCard}>
                 <CardContent>
                   <div className={styles.stageHeading}>
@@ -371,6 +374,13 @@ function Activity() {
                       <p>{mission.prompt}</p>
                     </div>
                     <div className={styles.stageToggles}>
+                      <button
+                        aria-pressed={wide}
+                        onClick={() => setWide(!wide)}
+                      >
+                        {wide ? <Minimize2 /> : <Maximize2 />}
+                        {wide ? 'Fit stage' : 'Expand stage'}
+                      </button>
                       <button
                         aria-pressed={showPaths}
                         onClick={() => setShowPaths((value) => !value)}
@@ -385,6 +395,11 @@ function Activity() {
                       </button>
                     </div>
                   </div>
+                  {wide && (
+                    <p className={styles.panHint}>
+                      Swipe the background sideways to explore the whole stage.
+                    </p>
+                  )}{' '}
                   <StarterStage
                     mission={mission.id}
                     mirrorAngles={mirrorAngles}
@@ -402,6 +417,43 @@ function Activity() {
                     showLabels={showLabels}
                     success={result.success}
                   />
+                  {mirrorTask &&
+                    mirrorAngles
+                      .slice(0, mission.id === 'target' ? 1 : 2)
+                      .map((angle, i) => (
+                        <FineControl
+                          key={i}
+                          label={'Mirror ' + (i + 1)}
+                          unit="°"
+                          min={0}
+                          max={179}
+                          value={angle}
+                          onChange={(v) => {
+                            const next: [number, number] = [...mirrorAngles];
+                            next[i] = v;
+                            setMirrorAngles(next);
+                          }}
+                        />
+                      ))}
+                  {mission.id === 'shadow' && (
+                    <FineControl
+                      label="Toy position"
+                      min={20}
+                      max={80}
+                      value={shadowPosition}
+                      onChange={setShadowPosition}
+                    />
+                  )}
+                  {mission.id === 'rainbow' && (
+                    <FineControl
+                      label="Prism angle"
+                      unit="°"
+                      min={0}
+                      max={359}
+                      value={prismAngle}
+                      onChange={setPrismAngle}
+                    />
+                  )}
                   <StarterControls
                     mission={mission.id}
                     material={material}
@@ -618,6 +670,46 @@ function LightHeader() {
   );
 }
 
+function FineControl({
+  label,
+  value,
+  min,
+  max,
+  unit = '',
+  onChange,
+  onStart,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  unit?: string;
+  onChange: (value: number) => void;
+  onStart?: () => void;
+}) {
+  return (
+    <label className={styles.fineControl}>
+      <span>
+        {label}{' '}
+        <b>
+          {Math.round(value)}
+          {unit}
+        </b>
+      </span>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        value={Math.round(value)}
+        onPointerDown={onStart}
+        onKeyDown={onStart}
+        onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+      />
+    </label>
+  );
+}
+
 function StarterControls({
   mission,
   material,
@@ -638,8 +730,7 @@ function StarterControls({
   ) {
     return (
       <div className={styles.tipStrip}>
-        <Move /> Drag each cyan rotation handle on the stage. Select a mirror
-        and use ←/→ or [/] for precise adjustments.
+        <Move /> Drag a cyan handle or use the sliders to fine-tune each mirror.
       </div>
     );
   }
@@ -691,11 +782,11 @@ function StarterControls({
 
 function svgPointerPoint(event: React.PointerEvent<SVGElement>): Point {
   const svg = event.currentTarget.ownerSVGElement ?? event.currentTarget;
-  const rect = svg.getBoundingClientRect();
-  return {
-    x: ((event.clientX - rect.left) * 760) / rect.width,
-    y: ((event.clientY - rect.top) * 400) / rect.height,
-  };
+  const matrix = (svg as SVGSVGElement).getScreenCTM();
+  if (!matrix) return { x: 0, y: 0 };
+  return new DOMPoint(event.clientX, event.clientY).matrixTransform(
+    matrix.inverse(),
+  );
 }
 
 function StarterStage({
@@ -845,7 +936,7 @@ function MirrorStage({
           />
         ))}
         <g className={styles.source}>
-          <circle cx={scene.source.x} cy={scene.source.y} r="24" />
+          <circle cx={scene.source.x} cy={scene.source.y} r="19" />
           <LightSourceIcon
             x={scene.source.x - 9}
             y={scene.source.y - 9}
@@ -853,7 +944,7 @@ function MirrorStage({
           />
           {showLabels && (
             <text x={scene.source.x} y={scene.source.y + 44}>
-              START · flashlight
+              Flashlight
             </text>
           )}
         </g>
@@ -1377,7 +1468,7 @@ function PrismStage({
       >
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
-          <circle cx="70" cy="210" r="25" />
+          <circle cx="70" cy="210" r="19" />
           <LightSourceIcon x="61" y="201" size={18} />
         </g>
         <g
@@ -1586,12 +1677,12 @@ function VisionStage({
       >
         <rect width="760" height="400" rx="24" className={styles.stageRoom} />
         <g className={styles.source}>
-          <circle cx="90" cy="105" r="28" />
-          <Lightbulb x="76" y="91" />
+          <circle cx="90" cy="105" r="21" />
+          <Lightbulb x="80" y="95" size={20} />
         </g>
         <g className={styles.toy}>
           <circle cx="370" cy="230" r="42" />
-          <Sparkles x="356" y="216" />
+          <Sparkles x="358" y="218" size={24} />
         </g>
         <g className={styles.eye}>
           <ellipse cx="665" cy="115" rx="47" ry="28" />
@@ -1758,6 +1849,7 @@ function OpticsWorkshop({
   setShowLabels: (value: boolean) => void;
 }) {
   const restored = useSetup('optics');
+  const [wide, setWide] = useState(false);
   const [sourceColor, setSourceColor] = useState<LightColor>(
     restored?.sourceColor ?? 'white',
   );
@@ -1779,7 +1871,7 @@ function OpticsWorkshop({
         optic: 'mirror',
         position: { x: 385, y: 205 },
         angle: 38,
-        scale: 0.78,
+        scale: 0.64,
         material: 'clear-glass',
       },
     ],
@@ -1899,23 +1991,51 @@ function OpticsWorkshop({
     setObjects((current) =>
       current.map((item) => (item.id === id ? { ...item, ...change } : item)),
     );
+  const bench = useRef<HTMLDivElement>(null);
   const addObject = (optic: Optic) => {
     if (objects.length >= 8) return;
     remember();
     const id = `optic-${objectCounter.current++}`;
-    const offset = (objects.length % 4) * 34;
+    // Choose empty bench space before placing another optic on the same spot.
+    const slots = [
+      { x: 220, y: 205 },
+      { x: 555, y: 205 },
+      { x: 385, y: 205 },
+      { x: 680, y: 115 },
+      { x: 305, y: 92 },
+      { x: 485, y: 92 },
+      { x: 170, y: 85 },
+      { x: 675, y: 265 },
+    ];
+    const clearance = (p: Point) =>
+      Math.min(
+        ...objects.map((o) =>
+          Math.hypot(o.position.x - p.x, o.position.y - p.y),
+        ),
+      );
+    const position =
+      slots.find((p) => clearance(p) > 115) ??
+      slots.sort((a, b) => clearance(b) - clearance(a))[0];
     setObjects((current) => [
       ...current,
       {
         id,
         optic,
-        position: { x: 310 + offset, y: 150 + offset * 0.65 },
+        position,
         angle: optic === 'mirror' ? 45 : 0,
-        scale: 0.74,
+        scale: 0.6,
         material: 'clear-glass',
       },
     ]);
     setSelectedId(id);
+    if (bench.current) {
+      const stage = bench.current.firstElementChild;
+      if (stage && stage.scrollWidth > stage.clientWidth)
+        stage.scrollLeft =
+          (position.x / 760) * stage.scrollWidth - stage.clientWidth / 2;
+      if (bench.current.getBoundingClientRect().top < 80)
+        bench.current.scrollIntoView({ block: 'center' });
+    }
   };
   const reset = () => {
     setHistory((current) => [...current.slice(-19), objects]);
@@ -1925,7 +2045,7 @@ function OpticsWorkshop({
         optic: 'mirror',
         position: { x: 385, y: 205 },
         angle: 38,
-        scale: 0.78,
+        scale: 0.64,
         material: 'clear-glass',
       },
     ]);
@@ -1959,7 +2079,7 @@ function OpticsWorkshop({
           <Move /> Move, rotate &amp; resize on stage
         </span>
       </div>
-      <div className={styles.workbench}>
+      <div className={styles.workbench} data-wide={wide}>
         <Card className={styles.stageCard}>
           <CardContent>
             <div className={styles.stageHeading}>
@@ -1973,6 +2093,10 @@ function OpticsWorkshop({
                 </p>
               </div>
               <div className={styles.stageToggles}>
+                <button aria-pressed={wide} onClick={() => setWide(!wide)}>
+                  {wide ? <Minimize2 /> : <Maximize2 />}
+                  {wide ? 'Fit stage' : 'Expand stage'}
+                </button>
                 <button
                   aria-pressed={showNormal}
                   onClick={() => setShowNormal(!showNormal)}
@@ -1993,23 +2117,66 @@ function OpticsWorkshop({
                 </button>
               </div>
             </div>
-            <WorkshopStage
-              trace={trace}
-              sourceDirection={sourceDirection}
-              objects={objects}
-              selectedId={selectedId}
-              color={sourceColor}
-              sourceAngle={sourceAngle}
-              beamOn={beamOn}
-              showNormal={showNormal}
-              showAngles={showAngles}
-              showLabels={showLabels}
-              onSelect={setSelectedId}
-              onInteractionStart={remember}
-              onChangeObject={changeObject}
-              onAddObject={addObject}
-              onSourceAngleChange={setSourceAngle}
+            {wide && (
+              <p className={styles.panHint}>
+                Swipe the background sideways to explore the whole stage.
+              </p>
+            )}{' '}
+            <div ref={bench}>
+              <WorkshopStage
+                trace={trace}
+                sourceDirection={sourceDirection}
+                objects={objects}
+                selectedId={selectedId}
+                color={sourceColor}
+                sourceAngle={sourceAngle}
+                beamOn={beamOn}
+                showNormal={showNormal}
+                showAngles={showAngles}
+                showLabels={showLabels}
+                onSelect={setSelectedId}
+                onInteractionStart={remember}
+                onChangeObject={changeObject}
+                onAddObject={addObject}
+                onSourceAngleChange={setSourceAngle}
+              />
+            </div>
+            <FineControl
+              label="Beam angle"
+              min={-180}
+              max={180}
+              value={
+                Math.abs(sourceAngle) > 180
+                  ? (((sourceAngle % 360) + 540) % 360) - 180
+                  : sourceAngle
+              }
+              unit="°"
+              onChange={setSourceAngle}
             />
+            {selected && (
+              <>
+                <FineControl
+                  label={selected.optic + ' angle'}
+                  min={0}
+                  max={selected.optic === 'mirror' ? 179 : 359}
+                  value={selected.angle}
+                  unit="°"
+                  onStart={remember}
+                  onChange={(angle) => changeObject(selected.id, { angle })}
+                />
+                <FineControl
+                  label={selected.optic + ' size'}
+                  min={45}
+                  max={135}
+                  value={selected.scale * 100}
+                  unit="%"
+                  onStart={remember}
+                  onChange={(scale) =>
+                    changeObject(selected.id, { scale: scale / 100 })
+                  }
+                />
+              </>
+            )}
             <div className={styles.workshopActions}>
               {!beamOn && (
                 <Predict
@@ -2403,15 +2570,19 @@ function WorkshopStage({
           onKeyDown={(event) => {
             if (event.key === 'ArrowLeft' || event.key === '[') {
               event.preventDefault();
-              onSourceAngleChange(sourceAngle - (event.shiftKey ? 10 : 2));
+              onSourceAngleChange(
+                ((sourceAngle + 540 - (event.shiftKey ? 10 : 2)) % 360) - 180,
+              );
             }
             if (event.key === 'ArrowRight' || event.key === ']') {
               event.preventDefault();
-              onSourceAngleChange(sourceAngle + (event.shiftKey ? 10 : 2));
+              onSourceAngleChange(
+                ((sourceAngle + 540 + (event.shiftKey ? 10 : 2)) % 360) - 180,
+              );
             }
           }}
         >
-          <circle cx={source.x} cy={source.y} r="27" />
+          <circle cx={source.x} cy={source.y} r="19" />
           <LightSourceIcon x={source.x - 10} y={source.y - 10} size={20} />
           <line
             x1={source.x}

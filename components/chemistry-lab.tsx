@@ -429,6 +429,7 @@ function Workbench({
   >([]);
   const [hint, setHint] = useState(false);
   const mission = activeMission === null ? null : MISSIONS[mode][activeMission];
+  const trayRef = useRef<HTMLDivElement>(null);
   const symbols = Object.keys(counts);
   const goals = Object.entries(mission?.counts ?? {});
   const reduced = normalizedRatio(counts);
@@ -598,6 +599,17 @@ function Workbench({
       )}
       <div className="chemistry-workbench chemistry-workbench-playful">
         <Card className="periodic-panel border-0 py-0 ring-1 ring-white/8">
+          {readyToPredict && (
+            <button
+              className="tray-jump"
+              onClick={() => {
+                trayRef.current?.focus({ preventScroll: true });
+                trayRef.current?.scrollIntoView({ block: 'start' });
+              }}
+            >
+              View tray · {symbols.join(' + ')}
+            </button>
+          )}
           <div role="status" className="tray-guide">
             <strong>
               {symbols.length} / {maximum} selected ·{' '}
@@ -665,17 +677,22 @@ function Workbench({
               onSelect={select}
             />
           ) : (
-            <div
-              className="periodic-scroll"
-              aria-label="Scrollable full periodic table"
-            >
-              <PeriodicTable
-                selected={counts}
-                recommended={recommendations}
-                guiding={mode === 'starter' && symbols.length === 1}
-                onSelect={select}
-              />
-            </div>
+            <>
+              <p className="table-hint">
+                Scroll sideways to find more elements.
+              </p>
+              <div
+                className="periodic-scroll"
+                aria-label="Scrollable full periodic table"
+              >
+                <PeriodicTable
+                  selected={counts}
+                  recommended={recommendations}
+                  guiding={mode === 'starter' && symbols.length === 1}
+                  onSelect={select}
+                />
+              </div>
+            </>
           )}
           <div className="element-inspector">
             {focused ? (
@@ -706,7 +723,7 @@ function Workbench({
             )}
           </div>
         </Card>
-        <div className="chemistry-side-stack">
+        <div className="chemistry-side-stack" ref={trayRef} tabIndex={-1}>
           <Card className="build-card border-0 py-0 ring-1 ring-white/10">
             <div className="build-heading">
               <div>
@@ -758,6 +775,9 @@ function Workbench({
                           {mode === 'starter' && (
                             <button
                               className="remove-element"
+                              aria-label={
+                                'Remove ' + elementBySymbol(symbol)?.name
+                              }
                               onClick={() => changeCount(symbol, -1)}
                             >
                               Remove

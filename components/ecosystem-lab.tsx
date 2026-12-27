@@ -259,7 +259,10 @@ function StarterEcosystem() {
         </Badge>
       </div>
       <div className="ecosystem-workbench">
-        <Card className="ecosystem-stage-card border-0 py-0 ring-1 ring-white/8">
+        <Card
+          id="my-meadow"
+          className="ecosystem-stage-card border-0 py-0 ring-1 ring-white/8"
+        >
           <EcosystemStage selected={selected} populations={null} />
           <div className="food-paths">
             <p role="status">
@@ -296,6 +299,7 @@ function StarterEcosystem() {
                 <button
                   onClick={() => {
                     setSelected([]);
+                    setIdea('');
                     setChecked(false);
                   }}
                 >
@@ -334,6 +338,21 @@ function StarterEcosystem() {
                   All spots taken. Tap a chosen organism to make room.
                 </p>
               )}
+              <div className="web-progress">
+                <span role="status">
+                  {selected.length}/8 chosen · {assessment.links.length} feeding
+                  links
+                </span>
+                <button
+                  onClick={() =>
+                    document
+                      .getElementById('my-meadow')
+                      ?.scrollIntoView({ block: 'center' })
+                  }
+                >
+                  View meadow
+                </button>
+              </div>
               <div className="starter-organisms">
                 {GUIDED_SPECIES.map((species) => (
                   <button
