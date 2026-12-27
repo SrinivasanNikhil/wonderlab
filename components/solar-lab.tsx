@@ -1,4 +1,5 @@
 'use client';
+import { LiveStage } from './live-stage';
 import { Replay, ReplayGuide, useSetup } from './replay';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -453,7 +454,10 @@ function SolarActivity() {
           })}
         </section>
 
-        <section className="solar-workspace grid gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">
+        <section
+          data-live-workspace
+          className="solar-workspace grid gap-4 xl:grid-cols-[minmax(0,1fr)_370px]"
+        >
           <Card className="simulation-card relative min-h-[590px] border-0 py-0 ring-1 ring-white/10">
             <div className="absolute left-4 top-4 z-20 flex rounded-xl border border-white/10 bg-[#090e29]/88 p-1 shadow-xl backdrop-blur-md">
               <Button
@@ -486,15 +490,17 @@ function SolarActivity() {
               </Button>
             </div>
             <div className="orbit-window absolute inset-x-0 top-16 bottom-28">
-              <OrbitCanvas
-                bodies={bodies}
-                selectedId={selectedId}
-                trails={trails}
-                prediction={showPrediction ? prediction : []}
-                maxDistance={maxDistance}
-                showVelocity={showVelocity}
-                showCenter={showCenter}
-              />
+              <LiveStage lab="solar">
+                <OrbitCanvas
+                  bodies={bodies}
+                  selectedId={selectedId}
+                  trails={trails}
+                  prediction={showPrediction ? prediction : []}
+                  maxDistance={maxDistance}
+                  showVelocity={showVelocity}
+                  showCenter={showCenter}
+                />
+              </LiveStage>
             </div>
             <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#080c22] via-[#080c22]/90 to-transparent px-4 pb-4 pt-20 sm:px-5">
               <div className="mb-3 flex items-center justify-between gap-3">

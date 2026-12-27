@@ -1,4 +1,5 @@
 'use client';
+import { LiveStage } from './live-stage';
 import { Replay, ReplayGuide, useSetup } from './replay';
 
 import { useState } from 'react';
@@ -258,12 +259,22 @@ function StarterEcosystem() {
             : `${selected.length} chosen`}
         </Badge>
       </div>
-      <div className="ecosystem-workbench">
+      <div data-live-workspace className="ecosystem-workbench">
         <Card
           id="my-meadow"
           className="ecosystem-stage-card border-0 py-0 ring-1 ring-white/8"
         >
-          <EcosystemStage selected={selected} populations={null} />
+          <LiveStage
+            lab="meadow"
+            action={
+              <span>
+                {selected.length}/8 chosen · {assessment.links.length}{' '}
+                {assessment.links.length === 1 ? 'link' : 'links'}
+              </span>
+            }
+          >
+            <EcosystemStage selected={selected} populations={null} />
+          </LiveStage>
           <div className="food-paths">
             <p role="status">
               {assessment.links.length} feeding links · {selected.length}/8
@@ -705,14 +716,24 @@ function ExpandedEcosystem() {
           ))}
         </div>
       </div>
-      <div className="ecosystem-expanded-grid">
+      <div data-live-workspace className="ecosystem-expanded-grid">
         <Card className="ecosystem-stage-card expanded border-0 py-0 ring-1 ring-white/8">
-          <EcosystemStage
-            selected={SPECIES.map((item) => item.id)}
-            populations={populations}
-            environment={environment}
-            focus={focus}
-          />
+          <LiveStage
+            lab="meadow"
+            action={
+              <span>
+                Season {season} · {speciesById(focus)?.name}{' '}
+                {populations[focus]}
+              </span>
+            }
+          >
+            <EcosystemStage
+              selected={SPECIES.map((item) => item.id)}
+              populations={populations}
+              environment={environment}
+              focus={focus}
+            />
+          </LiveStage>
           <PopulationHistory history={history} focus={focus} />
           <div className="px-4 py-2 text-sm text-emerald-100">
             <strong>Follow the food · {watch}</strong>

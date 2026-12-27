@@ -1,4 +1,5 @@
 'use client';
+import { LiveStage } from './live-stage';
 import { Replay, ReplayGuide, useSetup } from './replay';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -597,7 +598,10 @@ function Workbench({
           </Button>
         </div>
       )}
-      <div className="chemistry-workbench chemistry-workbench-playful">
+      <div
+        data-live-workspace
+        className="chemistry-workbench chemistry-workbench-playful"
+      >
         <Card className="periodic-panel border-0 py-0 ring-1 ring-white/8">
           {readyToPredict && (
             <button
@@ -816,13 +820,59 @@ function Workbench({
               )}
             </CardContent>
           </Card>
-          <ReactionStage
-            mode={mode}
-            counts={counts}
-            conditions={conditions}
-            result={result}
-            prediction={prediction}
-          />
+          <LiveStage
+            lab="chemistry"
+            hasSelection={symbols.length > 0}
+            action={
+              readyToPredict && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    trayRef.current?.scrollIntoView({ block: 'start' })
+                  }
+                >
+                  View tray
+                </button>
+              )
+            }
+            compact={
+              <div className="live-reaction">
+                <div>
+                  {symbols.length
+                    ? symbols.map((symbol) => (
+                        <span
+                          key={symbol}
+                          className={
+                            'category-' + elementBySymbol(symbol)?.category
+                          }
+                        >
+                          <b>{symbol}</b>
+                          {counts[symbol] > 1 && ' × ' + counts[symbol]}
+                        </span>
+                      ))
+                    : 'Choose elements'}
+                </div>
+                <strong>
+                  {result?.formula ??
+                    (result ? (
+                      resultLabel(result.kind)
+                    ) : conditions.length ? (
+                      conditions.join(' + ')
+                    ) : (
+                      <FlaskConical size={20} />
+                    ))}
+                </strong>
+              </div>
+            }
+          >
+            <ReactionStage
+              mode={mode}
+              counts={counts}
+              conditions={conditions}
+              result={result}
+              prediction={prediction}
+            />
+          </LiveStage>
           <PredictionPanel
             visible={readyToPredict}
             prediction={prediction}

@@ -1388,3 +1388,21 @@
     stroke-width: 2px;
   }
 }
+
+@media (max-width: 899px), (max-height: 620px) {
+  .header {
+    position: relative;
+  }
+}
+
+/* The scaled SVG uses a shadow tree, so inherit labels from the instance. */
+.stage use {
+  fill: #a8b4d0;
+  text-anchor: middle;
+  font-size: 14px;
+  font-weight: 700;
+  --dock-display: none;
+}
+.stageDock {
+  display: var(--dock-display, inline);
+}

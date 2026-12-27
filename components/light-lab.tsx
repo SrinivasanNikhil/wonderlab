@@ -1,7 +1,15 @@
 'use client';
+import { LiveStage } from './live-stage';
 import { Replay, ReplayGuide, useSetup, useOriginal } from './replay';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useId,
+  cloneElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Atom,
   BookOpen,
@@ -362,7 +370,11 @@ function Activity() {
               ))}
             </div>
 
-            <div className={styles.workbench} data-wide={wide}>
+            <div
+              data-live-workspace
+              className={styles.workbench}
+              data-wide={wide}
+            >
               <Card className={styles.stageCard}>
                 <CardContent>
                   <div className={styles.stageHeading}>
@@ -672,7 +684,12 @@ function LightHeader() {
 
 // Screen markers keep their size as the scene grows. Ray geometry and hit areas
 // remain in the simulation's original 760-unit coordinate system.
-function LightStage({ children }: { children: React.ReactNode }) {
+function LightStage({
+  children,
+}: {
+  children: React.ReactElement<{ id?: string }>;
+}) {
+  const sceneId = useId();
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = frame.current;
@@ -698,9 +715,20 @@ function LightStage({ children }: { children: React.ReactNode }) {
     };
   }, []);
   return (
-    <div ref={frame} className={styles.stage}>
-      {children}
-    </div>
+    <LiveStage
+      lab="light"
+      compact={
+        <div className={styles.stage}>
+          <svg viewBox="0 0 760 400">
+            <use href={'#' + sceneId} width="760" height="400" />
+          </svg>
+        </div>
+      }
+    >
+      <div ref={frame} className={styles.stage}>
+        {cloneElement(children, { id: sceneId })}
+      </div>
+    </LiveStage>
   );
 }
 
@@ -2083,12 +2111,10 @@ function OpticsWorkshop({
     ]);
     setSelectedId(id);
     if (bench.current) {
-      const stage = bench.current.firstElementChild;
+      const stage = bench.current.querySelector('.' + styles.stage);
       if (stage && stage.scrollWidth > stage.clientWidth)
         stage.scrollLeft =
           (position.x / 760) * stage.scrollWidth - stage.clientWidth / 2;
-      if (bench.current.getBoundingClientRect().top < 80)
-        bench.current.scrollIntoView({ block: 'center' });
     }
   };
   const reset = () => {
@@ -2133,7 +2159,7 @@ function OpticsWorkshop({
           <Move /> Move, rotate &amp; resize on stage
         </span>
       </div>
-      <div className={styles.workbench} data-wide={wide}>
+      <div data-live-workspace className={styles.workbench} data-wide={wide}>
         <Card className={styles.stageCard}>
           <CardContent>
             <div className={styles.stageHeading}>
@@ -3334,7 +3360,7 @@ function ColorCatcher() {
   return (
     <>
       <ReplayGuide current={{ kind: 'mix', round, levels }} />
-      <section className="color-catcher">
+      <section data-live-workspace className="color-catcher">
         <div>
           <p className="font-bold text-cyan-200">
             Color {round + 1} of {swatches.length}
@@ -3370,14 +3396,28 @@ function ColorCatcher() {
           </svg>
         </div>
         <div>
-          <div className="mix-pair">
-            {[goal.rgb, levels].map((values, i) => (
-              <div key={i}>
-                <span style={{ background: lightMix(values) }} />
-                {i ? 'Your mix' : 'Target'}
+          <LiveStage
+            lab="mix"
+            compact={
+              <div className="live-colors">
+                {[goal.rgb, levels].map((rgb, i) => (
+                  <span key={i}>
+                    <i style={{ background: lightMix(rgb) }} />
+                    {i ? 'Your mix' : 'Target'}
+                  </span>
+                ))}
               </div>
-            ))}
-          </div>
+            }
+          >
+            <div className="mix-pair">
+              {[goal.rgb, levels].map((values, i) => (
+                <div key={i}>
+                  <span style={{ background: lightMix(values) }} />
+                  {i ? 'Your mix' : 'Target'}
+                </div>
+              ))}
+            </div>
+          </LiveStage>
           <Predict
             prompt="Which beams will make this color?"
             value={idea}
