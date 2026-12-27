@@ -46,6 +46,12 @@ export function OrbitCanvas({
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
       const center = { x: width / 2, y: height / 2 };
+      // Extra canvas height should spread out orbits without enlarging bodies.
+      const markerScale = Math.min(
+        1,
+        height / 320,
+        Math.max(0.55, width / 900),
+      );
       const scale =
         (Math.max(1, Math.min(width - 64, (height - 44) / 0.72)) * 0.5) /
         maxDistance;
@@ -151,8 +157,7 @@ export function OrbitCanvas({
         if (showVelocity && body.id !== 'sun')
           drawVelocity(context, point, body.velocity, body.color);
         const radius =
-          (body.id === 'sun' ? 18 : body.visualRadius) *
-          Math.min(1, height / 320);
+          (body.id === 'sun' ? 18 : body.visualRadius) * markerScale;
         const glow = context.createRadialGradient(
           point.x - radius * 0.25,
           point.y - radius * 0.25,
